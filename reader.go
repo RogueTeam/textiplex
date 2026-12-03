@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"path"
-	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -83,6 +83,12 @@ func (r *Reader) QueryString(skip uint, field SortField, reverse bool, qstr stri
 // sequence is lazy. Each yielded id is a copy the caller may keep. If the
 // reader is closed or reset while the sequence is being consumed, the
 // sequence stops early.
+//
+// Every document that matches q is returned, whatever the sort: sorting does
+// not filter. Documents the ranking gives no score (no value in the sort
+// field, or a BM25 score of 0 such as a Must boosted ";0" alone gives) come
+// after the ranked ones in both directions; reverse inverts the order of the
+// ranked documents only. skip counts from the start of the resulting sequence.
 func (r *Reader) Query(skip uint, field SortField, reverse bool, q *query.SimpleQuery) (docIds iter.Seq[[]byte], err error) {
 	r.mu.RLock()
 	configured := r.Searcher != nil
@@ -97,31 +103,20 @@ func (r *Reader) Query(skip uint, field SortField, reverse bool, q *query.Simple
 			return
 		}
 
-		var ordered iter.Seq[query.Score]
-		if reverse {
-			if skip >= uint(len(scores)) {
-				return
-			}
-			kept := scores[:uint(len(scores))-skip]
-			ordered = func(yield func(query.Score) bool) {
-				for _, score := range slices.Backward(kept) {
-					if !yield(score) {
-						return
-					}
-				}
-			}
-		} else {
-			ordered = slices.Values(scores[min(skip, uint(len(scores))):])
-		}
-
-		for score := range ordered {
-			if score.Value == 0 {
-				return
+		// scores are best first, so the unranked documents are its tail: score 0
+		// (or below, or NaN, which only a negative boost or a damaged index give).
+		// They used to end the sequence, which dropped them, and made a reverse
+		// sort return nothing as soon as one matching document was unranked.
+		ranked := uint(sort.Search(len(scores), func(i int) bool { return !(scores[i].Value > 0) }))
+		for position := min(skip, uint(len(scores))); position < uint(len(scores)); position++ {
+			index := position
+			if reverse && position < ranked {
+				index = ranked - 1 - position
 			}
 			// Copy the id out of the mapping under the lock and yield the copy
 			// without it, so the consumer can keep the id and may call Close or
 			// Reset from inside the loop.
-			id, ok := r.documentId(generation, score.Index)
+			id, ok := r.documentId(generation, scores[index].Index)
 			if !ok || !yield(id) {
 				return
 			}

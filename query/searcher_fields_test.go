@@ -29,9 +29,10 @@ import (
 //   - the candidate bitmap is honored: only docs in it are scored, and
 //     cardinality is the bitmap's cardinality, not the corpus size
 //   - a multi-valued field ranks a doc by its SMALLEST token
-//   - a candidate doc that has no token in the sort field is left unscored and
-//     is therefore dropped by ResolveBM25 (it does not sort last — it vanishes)
-//   - unknown field hash and empty candidate set are no-ops, never panics
+//   - a candidate doc that has no token in the sort field keeps score 0 and
+//     sorts after every doc that has one, in document order (sorting does not
+//     filter); with an unknown field hash that is every candidate
+//   - an empty candidate set yields nothing, never panics
 // ══════════════════════════════════════════════════════════════════════════════
 
 // Field hashes local to these tests. They must not collide with fieldBody(1),
@@ -261,14 +262,12 @@ func TestFieldScorePipelineFilterThenSort(t *testing.T) {
 	assertions.NotContains(got, "x-huge", "filtered-out doc must not appear despite having an amount")
 }
 
-// ── A candidate doc with no token in the sort field is dropped ────────────────
+// ── A candidate doc with no token in the sort field sorts last ────────────────
 
-// This pins current behavior: FieldScore only scores docs it reaches through
-// the field's posting lists. A candidate that has no value for the sort field
-// never gets a score, so ResolveBM25 (which skips score == 0) drops it. It does
-// NOT sort last — it disappears. Flagging in case "missing sorts last" is the
-// behavior you actually want; if so this test is the place to change.
-func TestFieldScoreDocMissingSortFieldExcluded(t *testing.T) {
+// FieldScore only ranks docs it reaches through the field's posting lists. A
+// candidate without a value for the sort field still matches the query: it
+// keeps score 0 and comes after every ranked doc.
+func TestFieldScoreDocMissingSortFieldSortsLast(t *testing.T) {
 	assertions := assert.New(t)
 
 	s := buildStorage(
@@ -288,18 +287,22 @@ func TestFieldScoreDocMissingSortFieldExcluded(t *testing.T) {
 
 // ── No-op / edge cases: must never panic ──────────────────────────────────────
 
-func TestFieldScoreUnknownFieldIsNoop(t *testing.T) {
+// An unknown sort field ranks nothing, but must not lose the candidates: they
+// all come back unranked (score 0), in document order.
+func TestFieldScoreUnknownFieldKeepsCandidatesUnranked(t *testing.T) {
 	assertions := assert.New(t)
 
 	s := buildStorage(
-		testsuite.MakeDoc("d-a", testsuite.MakeField(fieldHash, 1, testsuite.MakeToken(testsuite.SortableInt64(10), 1))),
 		testsuite.MakeDoc("d-b", testsuite.MakeField(fieldHash, 1, testsuite.MakeToken(testsuite.SortableInt64(20), 1))),
+		testsuite.MakeDoc("d-a", testsuite.MakeField(fieldHash, 1, testsuite.MakeToken(testsuite.SortableInt64(10), 1))),
 	)
 
 	assertions.NotPanics(func() {
-		idxs, ctx := testsuite.RunFieldScore(s, uint64(0xDEADBEEF), nil)
-		assertions.Empty(idxs, "unknown field yields no ranking")
-		assertions.Nil(ctx.Scoring.Scores, "unknown field must return before allocating scores")
+		idxs, _ := testsuite.RunFieldScore(s, uint64(0xDEADBEEF), nil)
+		assertions.Equal([]string{"d-b", "d-a"}, testsuite.ResolveDocumentIndexes(s, idxs), "every candidate, in document order")
+		for _, score := range idxs {
+			assertions.Zero(score.Value, "nothing is ranked by an unknown field")
+		}
 	})
 }
 

@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 1.10.0 (2026-12-03)
+
+
+### Features
+
+* support unsigned integer indexing and search ([6bc80fb](https://github.com/RogueTeam/textiplex/commit/6bc80fb9ae5d9d80936808b7829bd35a5af9dc96))
+
 ### 1.9.7 (2026-11-18)
 
 

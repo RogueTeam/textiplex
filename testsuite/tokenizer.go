@@ -73,6 +73,14 @@ func SortableInt64(v int64) []byte {
 	return buf
 }
 
+// SortableUint64 encodes v with the byte layout production uses for unsigned
+// integer fields.
+func SortableUint64(v uint64) []byte {
+	buf := make([]byte, 8)
+	numeric.PutSortableUnsignedInteger(buf, v)
+	return buf
+}
+
 // SortableFloat64 is the float counterpart of sortableInt.
 func SortableFloat64(v float64) []byte {
 	buf := make([]byte, 8)

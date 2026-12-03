@@ -2,6 +2,7 @@ package dorks_test
 
 import (
 	"iter"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/RogueTeam/textiplex/tokenizer"
 	"github.com/RogueTeam/textiplex/tokenizer/en"
 	es "github.com/RogueTeam/textiplex/tokenizer/es"
+	"github.com/RogueTeam/textiplex/tokenizer/integer"
 	"github.com/stretchr/testify/assert"
 	"github.com/zeebo/xxh3"
 )
@@ -332,6 +334,79 @@ func TestCompileIntegerRanges(t *testing.T) {
 			assertions.Equal(want, testsuite.EnglishMatchedSet(t, tc.query, s), "matched set for %q", tc.query)
 		})
 	}
+}
+
+// ── Unsigned integers: same search path, own encoding and tokenizer ──────────
+
+func unsignedCountDoc(id string, v uint64) *storage.Document {
+	count := xxh3.HashString("count")
+	return testsuite.MakeDoc(id, testsuite.MakeField(count, 1, testsuite.MakeToken(testsuite.SortableUint64(v), 1)))
+}
+
+func TestCompileUnsignedIntegerExact(t *testing.T) {
+	assertions := assert.New(t)
+
+	s := BuildStorageFromDocs(
+		unsignedCountDoc("c0", 0),
+		unsignedCountDoc("c200", 200),
+		unsignedCountDoc("cmax", math.MaxUint64),
+	)
+
+	assertions.Equal([]string{"c200"}, testsuite.EnglishMatchedSet(t, "count:200", s), "exact unsigned match")
+	assertions.Equal([]string{"c0"}, testsuite.EnglishMatchedSet(t, "count:0", s), "zero is a valid value")
+	assertions.Equal([]string{"cmax"}, testsuite.EnglishMatchedSet(t, "count:18446744073709551615", s), "MaxUint64 match")
+	assertions.Equal([]string{"c200"}, testsuite.EnglishMatchedSet(t, `count:"200"`, s), "quoted unsigned match")
+	assertions.Empty(testsuite.EnglishMatchedSet(t, "count:250", s), "no doc at 250")
+}
+
+func TestCompileUnsignedIntegerRanges(t *testing.T) {
+	s := BuildStorageFromDocs(
+		unsignedCountDoc("c0", 0),
+		unsignedCountDoc("c100", 100),
+		unsignedCountDoc("cbelow", math.MaxInt64),
+		unsignedCountDoc("cabove", math.MaxInt64+1),
+		unsignedCountDoc("cmax", math.MaxUint64),
+	)
+
+	type Test struct {
+		name  string
+		query string
+		want  []string
+	}
+	tests := []Test{
+		{"greater than", "count:>100", []string{"cbelow", "cabove", "cmax"}},
+		{"greater or equal", "count:>=100", []string{"c100", "cbelow", "cabove", "cmax"}},
+		{"less than", "count:<100", []string{"c0"}},
+		{"less or equal", "count:<=100", []string{"c0", "c100"}},
+		// Bounds above MaxInt64: these must not be treated as negative.
+		{"above int64 max", "count:>9223372036854775807", []string{"cabove", "cmax"}},
+		{"at or below int64 max", "count:<=9223372036854775807", []string{"c0", "c100", "cbelow"}},
+		{"greater or equal max", "count:>=18446744073709551615", []string{"cmax"}},
+		{"greater than max", "count:>18446744073709551615", []string{}},
+		{"less than zero", "count:<0", []string{}},
+		{"must range", "+count:>=100 +count:<=9223372036854775808", []string{"c100", "cbelow", "cabove"}},
+		{"must not range", "count:>=0 -count:>100", []string{"c0", "c100"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assertions := assert.New(t)
+			want := slices.Clone(tc.want)
+			slices.Sort(want)
+			assertions.Equal(want, testsuite.EnglishMatchedSet(t, tc.query, s), "matched set for %q", tc.query)
+		})
+	}
+}
+
+// Querying an unsigned field with the signed tokenizer must not match: the
+// layouts differ. This pins why FieldTokenizers needs unsigned.Tokenizer.
+func TestCompileUnsignedFieldNeedsUnsignedTokenizer(t *testing.T) {
+	assertions := assert.New(t)
+
+	s := BuildStorageFromDocs(unsignedCountDoc("c5", 5))
+	signedFields := map[uint64]tokenizer.Tokenizer{xxh3.HashString("count"): integer.Tokenizer}
+
+	assertions.Empty(testsuite.MatchedSetWith(t, "count:5", s, en.Tokenizer, signedFields))
+	assertions.Equal([]string{"c5"}, testsuite.EnglishMatchedSet(t, "count:5", s))
 }
 
 func TestCompileFloatRange(t *testing.T) {

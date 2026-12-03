@@ -15,6 +15,7 @@ import (
 	"github.com/RogueTeam/textiplex/tokenizer/es"
 	"github.com/RogueTeam/textiplex/tokenizer/floating"
 	"github.com/RogueTeam/textiplex/tokenizer/integer"
+	"github.com/RogueTeam/textiplex/tokenizer/unsigned"
 	"github.com/stretchr/testify/assert"
 	"github.com/zeebo/xxh3"
 )
@@ -61,6 +62,7 @@ func EnglishMatchedSet(t *testing.T, q string, s *storage.Storage) []string {
 	return MatchedSetWith(t, q, s, en.Tokenizer, map[uint64]tokenizer.Tokenizer{
 		xxh3.HashString("value"):      integer.Tokenizer,
 		xxh3.HashString("price"):      integer.Tokenizer,
+		xxh3.HashString("count"):      unsigned.Tokenizer,
 		xxh3.HashString("rate"):       floating.Tokenizer,
 		xxh3.HashString("created_at"): date.Tokenizer,
 	})

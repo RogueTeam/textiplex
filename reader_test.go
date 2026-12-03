@@ -1,6 +1,7 @@
 package textiplex_test
 
 import (
+	"math"
 	"slices"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/RogueTeam/textiplex/tokenizer"
 	"github.com/RogueTeam/textiplex/tokenizer/en"
 	"github.com/RogueTeam/textiplex/tokenizer/keyword"
+	"github.com/RogueTeam/textiplex/tokenizer/unsigned"
 	"github.com/stretchr/testify/assert"
 	"github.com/zeebo/xxh3"
 )
@@ -178,4 +180,85 @@ func TestReader(t *testing.T) {
 		})
 	}
 
+}
+
+// End to end: index unsigned values across two segments, merge, then filter
+// and sort through Reader with unsigned.Tokenizer registered for the field.
+func TestReaderUnsignedIntegerField(t *testing.T) {
+	assertions := assert.New(t)
+
+	w := textiplex.Writer{
+		TemporaryDirectory: testsuite.TempDirectory(t, "tmp-*"),
+		Directory:          testsuite.TempDirectory(t, "segments-*"),
+	}
+
+	type File struct {
+		Id   string
+		Size uint64
+	}
+	segments := [][]File{
+		{{Id: "f-max", Size: math.MaxUint64}, {Id: "f-small", Size: 7}, {Id: "f-below", Size: math.MaxInt64}},
+		{{Id: "f-zero", Size: 0}, {Id: "f-above", Size: math.MaxInt64 + 1}, {Id: "f-mid", Size: 1 << 40}},
+	}
+
+	tokenPool := pool.New[storage.TokenDefinition](20)
+	fieldPool := pool.New[storage.FieldDefinition](20)
+	for _, files := range segments {
+		batch := fields.NewBatch(20)
+		for _, file := range files {
+			sizeField := fieldPool.Get()
+			totalFieldSize := fields.UnsignedIntegerField(sizeField, tokenPool, "size", file.Size)
+			batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(file.Id)}, totalFieldSize, sizeField)
+		}
+		if !assertions.NoError(w.Batch(batch), "failed to insert batch") {
+			return
+		}
+	}
+	if !assertions.NoError(w.Merge(), "failed to merge writer") {
+		return
+	}
+
+	reader := textiplex.Reader{
+		DefaultTokenizer: en.Tokenizer,
+		FieldTokenizers: map[uint64]tokenizer.Tokenizer{
+			xxh3.HashString("size"): unsigned.Tokenizer,
+		},
+	}
+	if !assertions.NoError(reader.Reset(w.Directory), "failed to reset reader to directory") {
+		return
+	}
+	defer reader.Close()
+
+	sizeSort := textiplex.SortField(xxh3.HashString("size"))
+
+	type Test struct {
+		Name    string
+		Query   string
+		Reverse bool
+		Want    []string
+	}
+	tests := []Test{
+		{Name: "sort ascending", Query: "size:>=0", Want: []string{"f-zero", "f-small", "f-mid", "f-below", "f-above", "f-max"}},
+		{Name: "sort descending", Query: "size:>=0", Reverse: true, Want: []string{"f-max", "f-above", "f-below", "f-mid", "f-small", "f-zero"}},
+		{Name: "above int64 max", Query: "+size:>9223372036854775807", Want: []string{"f-above", "f-max"}},
+		{Name: "exact max", Query: "+size:18446744073709551615", Want: []string{"f-max"}},
+		{Name: "bounded range", Query: "+size:>=7 +size:<=9223372036854775807", Want: []string{"f-small", "f-mid", "f-below"}},
+		{Name: "no match", Query: "+size:8", Want: nil},
+	}
+	for _, test := range tests {
+		t.Run(test.Name, func(t *testing.T) {
+			assertions := assert.New(t)
+
+			seq, err := reader.QueryString(0, sizeSort, test.Reverse, test.Query)
+			if !assertions.NoError(err, "failed to query string") {
+				return
+			}
+
+			var ids []string
+			for rawDocId := range seq {
+				ids = append(ids, string(rawDocId))
+			}
+			assertions.Equal(test.Want, ids)
+		})
+	}
 }

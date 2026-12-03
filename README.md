@@ -231,6 +231,7 @@ The document ID passed to `batch.Insert` is what `Reader` returns at query time.
 | `fields.TextField` | caller-supplied | natural language: names, addresses, descriptions |
 | `fields.KeywordField` | exact match, no stemming | IDs, codes, enum values, tags |
 | `fields.IntegerField` | numeric | integer ages, rankings, counts (enables field-sort) |
+| `fields.UnsignedIntegerField` | numeric | non-negative values up to `math.MaxUint64`: sizes, counters, unsigned IDs (enables field-sort) |
 | `fields.FloatField` | numeric | floating-point scores, prices, measurements (enables field-sort) |
 
 #### Flushing a batch
@@ -361,6 +362,16 @@ seq, err := reader.QueryString(0, byAge, false, "+country:Canada")
 textiplex applies the same tokenizer at both index and query time. Fields not listed in `FieldTokenizers` fall back to `DefaultTokenizer`. The map key is `xxh3.HashString("field-name")`.
 
 > **Important:** if you index a field with `keyword.Tokenizer` and query it with `en.Tokenizer` (or vice versa), terms will not match. Keep the tokenizer assignment in `Reader.FieldTokenizers` identical to what was used in the corresponding `fields.TextField` or `fields.KeywordField` calls at index time.
+
+Numeric fields need their matching tokenizer too, so the query value is encoded the same way as the indexed value:
+
+| Field constructor | Query tokenizer |
+|---|---|
+| `fields.IntegerField` | `integer.Tokenizer` |
+| `fields.UnsignedIntegerField` | `unsigned.Tokenizer` |
+| `fields.FloatField` | `floating.Tokenizer` |
+
+Signed and unsigned integers use different byte layouts, so `integer.Tokenizer` never matches an unsigned field. Don't index the same field name with both `IntegerField` and `UnsignedIntegerField`.
 
 ---
 

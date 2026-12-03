@@ -18,6 +18,7 @@ import (
 	"github.com/RogueTeam/textiplex/tokenizer/floating"
 	"github.com/RogueTeam/textiplex/tokenizer/integer"
 	"github.com/RogueTeam/textiplex/tokenizer/keyword"
+	"github.com/RogueTeam/textiplex/tokenizer/unsigned"
 	"github.com/stretchr/testify/assert"
 	"github.com/zeebo/xxh3"
 )
@@ -86,10 +87,12 @@ func init() {
 			tokenizerFunc = floating.Tokenizer
 		case "int":
 			tokenizerFunc = integer.Tokenizer
+		case "uint":
+			tokenizerFunc = unsigned.Tokenizer
 		case "date":
 			tokenizerFunc = date.Tokenizer
 		default:
-			log.Fatalf("%s: field %s contains an invalid tokenizer func: %s, it only be set to keyword, float, int, date, en or es", FieldTokenizersEnv, field, tokenizerString)
+			log.Fatalf("%s: field %s contains an invalid tokenizer func: %s, it only be set to keyword, float, int, uint, date, en or es", FieldTokenizersEnv, field, tokenizerString)
 		}
 
 		FieldTokenizers[xxh3.HashString(field)] = tokenizerFunc

@@ -1,6 +1,7 @@
 package query_test
 
 import (
+	"math"
 	"slices"
 	"testing"
 
@@ -375,4 +376,26 @@ func TestFieldScoreScoreSequenceIsDense(t *testing.T) {
 		wantIDs = append(wantIDs, p.id)
 	}
 	assertions.Equal(wantIDs, testsuite.ResolveDocumentIndexes(s, scores))
+}
+
+// ── Unsigned integers sort ascending, including above MaxInt64 ───────────────
+
+// With the signed layout, values above MaxInt64 would wrap to negatives and sort
+// first. The unsigned layout must keep them last.
+func TestFieldScoreUnsignedAscendingAcrossInt64Boundary(t *testing.T) {
+	assertions := assert.New(t)
+
+	s := buildStorage(
+		testsuite.MakeDoc("a-max", testsuite.MakeField(fieldHash, 1, testsuite.MakeToken(testsuite.SortableUint64(math.MaxUint64), 1))),
+		testsuite.MakeDoc("b-above", testsuite.MakeField(fieldHash, 1, testsuite.MakeToken(testsuite.SortableUint64(math.MaxInt64+1), 1))),
+		testsuite.MakeDoc("c-below", testsuite.MakeField(fieldHash, 1, testsuite.MakeToken(testsuite.SortableUint64(math.MaxInt64), 1))),
+		testsuite.MakeDoc("d-ten", testsuite.MakeField(fieldHash, 1, testsuite.MakeToken(testsuite.SortableUint64(10), 1))),
+		testsuite.MakeDoc("e-zero", testsuite.MakeField(fieldHash, 1, testsuite.MakeToken(testsuite.SortableUint64(0), 1))),
+	)
+
+	idxs, ctx := testsuite.RunFieldScore(s, fieldHash, nil)
+
+	assertions.Equal([]string{"e-zero", "d-ten", "c-below", "b-above", "a-max"}, testsuite.ResolveDocumentIndexes(s, idxs))
+	assertions.Equal(float32(5.0), scoreByID(s, ctx, "e-zero"))
+	assertions.Equal(float32(1.0), scoreByID(s, ctx, "a-max"))
 }

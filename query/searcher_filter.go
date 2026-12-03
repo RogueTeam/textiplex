@@ -6,9 +6,12 @@ import (
 )
 
 // Filter the documents id index into the destination bitmap
-// the idea is to filter first the score results based on conditions
-// is caller's responsability to clear dst bitmap
+// the idea is to filter first the score results based on conditions.
+// ctx.Bitmap is replaced, so a reused QueryContext never carries the previous
+// query's documents into this one (the Must path used to overwrite it but the
+// Should path, and a Must without matches, left them in).
 func (s *Searcher) FilterDocuments(ctx *QueryContext, q *SimpleQuery) {
+	ctx.Bitmap.Clear()
 	if mustsCount := q.Musts.Count(); mustsCount > 0 {
 		// Musts define the candidate set: intersection of all Must posting lists.
 		var retrievalBitmap roaring.Bitmap

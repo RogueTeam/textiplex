@@ -141,8 +141,15 @@ func (a *Levenshtein) NextSeek(stack []State, key []byte, matched int) []byte {
 // Matches yields every term within edit distance k of the keyword, in ascending
 // key order, capped at m. The yielded slice aliases the tree's stored key; copy
 // it if you need to retain or mutate it.
+//
+// On the nil automaton New returns for parameters it does not support (k above
+// 3, a keyword of MaxLevenshteinLength bytes or more) Matches yields nothing,
+// so a long fuzzy query term matches no term instead of crashing the query.
 func (a *Levenshtein) Matches() iter.Seq[*storage.Token] {
 	return func(yield func(*storage.Token) bool) {
+		if a == nil {
+			return
+		}
 		count := 0
 		var seek []byte // empty pivot => first key
 

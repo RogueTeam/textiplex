@@ -105,7 +105,11 @@ var parser = participle.MustBuild[Query](
 		{Name: "Float", Pattern: `(\d+\.\d+)|("\d+\.\d+")`},
 		{Name: "Int", Pattern: `\d+|("\d+")`},
 		{Name: "Phrase", Pattern: `"(\\"|[^"])*"`},
-		{Name: "Keyword", Pattern: `[áéíóúñÁÉÍÓÚÑA-Za-z0-9]+[áéíóúñÁÉÍÓÚÑA-Za-z0-9!%"#$%&'()*+*,\-./<=>?@[\\\]^_` + "`" + `{|}]*`},
+		// Any Unicode letter or digit starts a keyword and combining marks may
+		// follow, as the tokenizers accept them. Only ASCII and the Spanish
+		// accents used to be, so an unquoted "pingüino" (whose ü es.Fold folds),
+		// "Zürich" or "東京" failed to parse.
+		{Name: "Keyword", Pattern: `[\p{L}\p{N}]+[\p{L}\p{M}\p{N}!%"#$%&'()*+*,\-./<=>?@[\\\]^_` + "`" + `{|}]*`},
 	})),
 )
 

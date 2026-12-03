@@ -82,27 +82,30 @@ func (s *Tokens) GetBytesOrNear(b []byte) (token *Token, found bool) {
 	return &(*s)[idx], true
 }
 
+// IterBytes yields, in ascending order, every token t with lo <= t <= hi. A nil
+// bound is open. Both bounds are inclusive; a caller that needs an exclusive
+// bound skips the token equal to it, which can only be the first (lo) or the
+// last (hi) one yielded.
 func (s *Tokens) IterBytes(lo, hi []byte) (seq iter.Seq[*Token]) {
 	if s == nil || len(*s) == 0 {
-		return
+		return func(yield func(*Token) bool) {}
 	}
 
-	var startIndex, endIndex int
+	// startIndex is the first token >= lo.
+	var startIndex int
 	if lo != nil {
-		var found bool
-		startIndex, found = s.BinarySearchBytes(lo)
-		if !found && startIndex >= len(*s) {
-			return func(yield func(*Token) bool) {}
-		}
+		startIndex, _ = s.BinarySearchBytes(lo)
 	}
 
-	if hi == nil {
-		endIndex = len(*s) - 1
-	} else {
+	// endIndex is the last token <= hi. When hi is not a token, BinarySearchBytes
+	// returns the position of the first token above it (len(*s) if hi is above
+	// every token), so the last token <= hi is the one before.
+	endIndex := len(*s) - 1
+	if hi != nil {
 		var found bool
 		endIndex, found = s.BinarySearchBytes(hi)
-		if !found && endIndex >= len(*s) {
-			return func(yield func(*Token) bool) {}
+		if !found {
+			endIndex--
 		}
 	}
 
@@ -489,16 +492,28 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 				s.Size += uint64(FieldHeaderSize)
 			}
 
-			if fieldDef.Length > 0 {
-				fieldAccumulator.TotalLength += uint64(fieldDef.Length)
+			length := fieldDef.Length
+			if length == 0 {
+				// Tokens without a length: count their occurrences instead. Every
+				// document a token's frequencies name must have a length in the
+				// field, or BM25 reads another document's length for it (or runs
+				// past the table) and the token's IDF counts it as absent.
+				for _, tokenDef := range fieldDef.Tokens {
+					if tokenDef != nil {
+						length = saturatingAdd(length, max(tokenDef.Frequency, 1))
+					}
+				}
+			}
+			if length > 0 {
+				fieldAccumulator.TotalLength += uint64(length)
 				lengths := fieldAccumulator.DocumentsLengths
 				if n := len(lengths); n > 0 && lengths[n-1].Index == docIdxUi32 {
 					// Same field twice in this document
-					lengths[n-1].Length = saturatingAdd(lengths[n-1].Length, fieldDef.Length)
+					lengths[n-1].Length = saturatingAdd(lengths[n-1].Length, length)
 				} else {
 					fieldAccumulator.DocumentsLengths = append(lengths, DocumentLengthEntry{
 						Index:  docIdxUi32,
-						Length: fieldDef.Length,
+						Length: length,
 					})
 					fieldAccumulator.DocumentsCount++
 

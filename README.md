@@ -316,11 +316,13 @@ for docId := range seq {
 }
 ```
 
-`QueryString` returns an `iter.Seq[[]byte]` of raw document IDs in score order. The sequence is lazy: documents are scored on iteration, so breaking early is cheap. Each yielded ID is a copy, so you can keep it after the loop or after `Close`.
+`QueryString` returns an `iter.Seq[[]byte]` of raw document IDs in score order. The sequence is lazy: every matching document is scored and ranked when iteration starts, and breaking early saves copying the remaining IDs. Each yielded ID is a copy, so you can keep it after the loop or after `Close`.
 
 `Close` and `Reset` wait for queries that are reading the index. An iteration that is still running when the reader is closed or reset stops early rather than reading the closed index. It is safe to call them from inside the loop.
 
 `skip` is a zero-based offset that skips the first N results — use it for pagination. `reverse` inverts the iteration order over the scored result set.
+
+Every document that matches the query is returned, whatever the sort. Documents the ranking gives no score — no value in the sort field, or a BM25 score of 0 (for example a Must boosted `;0` used as a pure filter) — come after the ranked ones in both directions; `reverse` inverts the ranked documents only, and `skip` counts from the start of the whole sequence.
 
 #### Query syntax (Dorks DSL)
 
@@ -350,7 +352,7 @@ Examples:
 | `textiplex.SortFieldBM25` | Rank by BM25 relevance (default) |
 | `SortField(xxh3.HashString("age"))` | Rank by the numeric value of a field |
 
-Field sort is useful for dates, numeric rankings, or any case where you want a deterministic order independent of term frequency.
+Field sort is useful for dates, numeric rankings, or any case where you want a deterministic order independent of term frequency. Field sort is ascending by value (`reverse` for descending); a document is ranked by its smallest value in the field, equal values keep index order, and documents without the field follow the ranked ones.
 
 ```go
 byAge := textiplex.SortField(xxh3.HashString("age"))

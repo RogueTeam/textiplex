@@ -67,9 +67,13 @@ func (q *Query) Compile(allField uint64, defTokenizer tokenizer.Tokenizer, field
 
 		// 1. Bare keyword (no field, no value): free text, analyzed with the
 		//    default tokenizer and expanded into one entry per produced term.
+		//    Pinned to allField it is analyzed with that field's tokenizer, as
+		//    "allField:keyword" would be: the field's tokens were indexed with
+		//    it, so the default tokenizer could miss them (a keyword-tokenized
+		//    id split into words, a numeric field never matching at all).
 		if dork.Match == nil {
 			if allField != 0 {
-				for token := range TokenizeOrPushValue(defTokenizer, []byte(dork.Keyword)) {
+				for token := range PickTokenizer(defTokenizer, fieldsTokenizer, allField)([]byte(dork.Keyword)) {
 					targetClause.FieldKeyword(allField, token.Value, boost, fuzzy)
 				}
 			} else {

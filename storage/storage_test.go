@@ -123,9 +123,26 @@ func TestFieldStructure(t *testing.T) {
 			wantAvgdl: 5.0,
 		},
 		{
-			name: "doc with length zero not stored in doc lengths",
+			// A doc with tokens must have a length: BM25 looks every matched doc
+			// up in the lengths, and IDF counts the docs that have one. Without
+			// it "foo" scored 0 in both docs (2 matches > 1 length) and a sparse
+			// lookup could run past the table.
+			name: "doc with length zero but tokens gets the count of its tokens",
 			docs: []*storage.Document{
 				testsuite.MakeDoc("doc-a", testsuite.MakeField(1, 0, testsuite.MakeToken("foo", 1))),
+				testsuite.MakeDoc("doc-b", testsuite.MakeField(1, 3, testsuite.MakeToken("foo", 3))),
+			},
+			fieldHash: 1,
+			wantDocLengths: storage.DocumentsLengths{
+				{Index: 0, Length: 1},
+				{Index: 1, Length: 3},
+			},
+			wantAvgdl: 2.0,
+		},
+		{
+			name: "doc with length zero and no tokens not stored in doc lengths",
+			docs: []*storage.Document{
+				testsuite.MakeDoc("doc-a", testsuite.MakeField(1, 0)),
 				testsuite.MakeDoc("doc-b", testsuite.MakeField(1, 3, testsuite.MakeToken("foo", 3))),
 			},
 			fieldHash: 1,

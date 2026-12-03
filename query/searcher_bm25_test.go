@@ -350,13 +350,19 @@ func buildStorage(docs ...*storage.Document) *storage.Storage {
 }
 
 // scoreByID resolves an external id to its internal index and returns its score.
-// Returns NaN if the id is unknown so a misuse surfaces loudly in assertions.
+// It scans the scores instead of using Scoring.Get, which needs them in
+// document order: FieldScore leaves them in rank order.
 func scoreByID(s *storage.Storage, ctx *query.QueryContext, id string) float32 {
 	idx, ok := testsuite.IndexOfDocument(s, id)
 	if !ok {
 		return 0
 	}
-	return ctx.Scoring.Get(0, idx)
+	for _, score := range ctx.Scoring.Scores {
+		if score.Index == idx {
+			return score.Value
+		}
+	}
+	return 0
 }
 
 // assertSortedDescByScore verifies ResolveBM25 returned best-first.

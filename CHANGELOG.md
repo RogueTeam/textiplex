@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 1.10.1 (2026-12-03)
+
+
+### Bug Fixes
+
+* **query:** return every match for range and field-sorted queries ([62ce18e](https://github.com/RogueTeam/textiplex/commit/62ce18e3b71201f619c1a6712bfb4b2ed1fe1fcc))
+
 ## 1.10.0 (2026-12-03)
 
 

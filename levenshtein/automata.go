@@ -8,8 +8,10 @@ import (
 
 const (
 	MaxLevenshteinLength = 60
-	DefaultK             = 1
-	DefaultM             = 10
+	// Largest edit distance New supports.
+	MaxK     = 3
+	DefaultK = 1
+	DefaultM = 10
 )
 
 // Levenshtein intersects a Levenshtein automaton (fixed target keyword, max
@@ -25,7 +27,7 @@ type Levenshtein struct {
 }
 
 func New(k, m int, keyword []byte, tokens storage.Tokens) *Levenshtein {
-	if k < 0 || k > 3 || len(keyword) >= MaxLevenshteinLength {
+	if k < 0 || k > MaxK || len(keyword) >= MaxLevenshteinLength {
 		return nil
 	}
 	return &Levenshtein{k: k, m: m, keyword: keyword, tokens: tokens}
@@ -143,7 +145,7 @@ func (a *Levenshtein) NextSeek(stack []State, key []byte, matched int) []byte {
 // it if you need to retain or mutate it.
 //
 // On the nil automaton New returns for parameters it does not support (k above
-// 3, a keyword of MaxLevenshteinLength bytes or more) Matches yields nothing,
+// MaxK, a keyword of MaxLevenshteinLength bytes or more) Matches yields nothing,
 // so a long fuzzy query term matches no term instead of crashing the query.
 func (a *Levenshtein) Matches() iter.Seq[*storage.Token] {
 	return func(yield func(*storage.Token) bool) {

@@ -18,7 +18,7 @@ func tokenValues(t *testing.T, s *storage.Storage, fieldHash uint64) []string {
 	t.Helper()
 	assertions := assert.New(t)
 
-	field, ok := s.Fields[fieldHash]
+	field, ok := s.Fields.Map[fieldHash]
 	if !assertions.True(ok, "field %d must exist", fieldHash) {
 		t.FailNow()
 	}
@@ -35,7 +35,7 @@ func assertTokensSorted(t *testing.T, s *storage.Storage, fieldHash uint64) {
 	t.Helper()
 	assertions := assert.New(t)
 
-	field, ok := s.Fields[fieldHash]
+	field, ok := s.Fields.Map[fieldHash]
 	if !assertions.True(ok, "field %d must exist", fieldHash) {
 		return
 	}
@@ -326,7 +326,7 @@ func TestMergeCollisionDocLengthsOffset(t *testing.T) {
 
 	merged := mergeAndLoad(t, &a, &b)
 
-	field := merged.Fields[1]
+	field := merged.Fields.Map[1]
 	assertions.Equal(
 		storage.DocumentsLengths{{Index: 0, Length: 5}, {Index: 1, Length: 2}, {Index: 2, Length: 3}},
 		field.DocumentLengths,
@@ -432,7 +432,7 @@ func TestMergeTFDocIDsMatchPosting(t *testing.T) {
 	assertions := assert.New(t)
 	merged := buildMixedMerged(t)
 
-	for fieldHash, field := range merged.Fields {
+	for fieldHash, field := range merged.Fields.Map {
 		for i := range field.Tokens {
 			tok := &field.Tokens[i]
 			assertions.Equal(
@@ -449,7 +449,7 @@ func TestMergePostingCardinalityEqualsFreqCount(t *testing.T) {
 	assertions := assert.New(t)
 	merged := buildMixedMerged(t)
 
-	for fieldHash, field := range merged.Fields {
+	for fieldHash, field := range merged.Fields.Map {
 		for i := range field.Tokens {
 			tok := &field.Tokens[i]
 			assertions.Len(
@@ -479,7 +479,7 @@ func TestMergeCollisionAvgdlRecomputed(t *testing.T) {
 	merged := mergeAndLoad(t, &a, &b)
 
 	// (1 + 2 + 4) / 3 == 7/3 ≈ 2.3333 — also exercises float bit round-trip.
-	assertions.InDelta(7.0/3.0, merged.Fields[1].AvgDocumentLength, 1e-6)
+	assertions.InDelta(7.0/3.0, merged.Fields.Map[1].AvgDocumentLength, 1e-6)
 }
 
 // 19. An A-only field keeps its original avgdl.
@@ -498,7 +498,7 @@ func TestMergeAOnlyFieldAvgdlPreserved(t *testing.T) {
 
 	merged := mergeAndLoad(t, &a, &b)
 
-	assertions.InDelta(3.0, merged.Fields[1].AvgDocumentLength, 1e-9)
+	assertions.InDelta(3.0, merged.Fields.Map[1].AvgDocumentLength, 1e-9)
 }
 
 // 20. A B-only field keeps its original avgdl.
@@ -517,7 +517,7 @@ func TestMergeBOnlyFieldAvgdlPreserved(t *testing.T) {
 
 	merged := mergeAndLoad(t, &a, &b)
 
-	assertions.InDelta(4.0, merged.Fields[2].AvgDocumentLength, 1e-9)
+	assertions.InDelta(4.0, merged.Fields.Map[2].AvgDocumentLength, 1e-9)
 }
 
 // 21. Collision avgdl with a mix of shared and side-unique tokens.
@@ -538,7 +538,7 @@ func TestMergeCollisionAvgdlMixedTokens(t *testing.T) {
 
 	merged := mergeAndLoad(t, &a, &b)
 
-	assertions.InDelta(2.0, merged.Fields[1].AvgDocumentLength, 1e-9) // (3+1+2)/3
+	assertions.InDelta(2.0, merged.Fields.Map[1].AvgDocumentLength, 1e-9) // (3+1+2)/3
 	assertions.Equal([]string{"aside", "bside", "shared"}, tokenValues(t, merged, 1))
 	assertions.Equal(uint64(3), getToken(t, merged, 1, "shared").FrequencyCount)
 	assertions.Equal([]uint32{0, 1, 2}, postingDocIDs(merged, getToken(t, merged, 1, "shared")))
@@ -588,7 +588,7 @@ func TestMergeFieldsCountManyCollisions(t *testing.T) {
 	merged := mergeAndLoad(t, &a, &b)
 
 	// 4 + 4 - 2 collisions (fields 3, 4) == 6.
-	assertions.Len(merged.Fields, 6)
+	assertions.Len(merged.Fields.Map, 6)
 }
 
 // 25. Doc IDs concatenate as A's sorted block followed by B's sorted block.
@@ -652,7 +652,7 @@ func TestMergeCollisionDocLengthsContent(t *testing.T) {
 			{Index: 2, Length: 4},
 			{Index: 3, Length: 5},
 		},
-		merged.Fields[1].DocumentLengths,
+		merged.Fields.Map[1].DocumentLengths,
 	)
 }
 
@@ -721,7 +721,7 @@ func TestMergeBothEmpty(t *testing.T) {
 	merged := mergeAndLoad(t, &a, &b)
 
 	assertions.Empty(merged.DocumentsIds)
-	assertions.Empty(merged.Fields)
+	assertions.Empty(merged.Fields.Map)
 	assertions.Empty(merged.PostingLists)
 	assertions.Empty(merged.TokenFrequencies)
 }

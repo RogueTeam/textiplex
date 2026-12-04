@@ -1,5 +1,10 @@
 # textiplex
 
+[![Go Reference](https://pkg.go.dev/badge/github.com/RogueTeam/textiplex.svg)](https://pkg.go.dev/github.com/RogueTeam/textiplex)
+[![Release](https://img.shields.io/github/v/release/RogueTeam/textiplex)](https://github.com/RogueTeam/textiplex/releases)
+[![Go version](https://img.shields.io/github/go-mod/go-version/RogueTeam/textiplex)](go.mod)
+[![License](https://img.shields.io/badge/license-AGPL--3.0%20%2B%20Commons%20Clause-blue)](LICENSE)
+
 A high-performance, low-memory full-text search engine written in Go. Built from first principles with zero OOP overhead, immutable mmap'd index files, and a streaming merge pipeline that outperforms every Go FTS engine benchmarked to date.
 
 **textiplex is the only Go full-text search engine able to fully index English Wikipedia.** On a single desktop CPU it indexed the complete 120 GB export — 25.65M documents — into a 70 GB index inside a bounded memory envelope (14 GB peak during indexing) in about 1 h 5 min of wall time. Bluge (both upstream and a heavily optimized fork) and Bleve all ran out of memory and crashed during the merge, well before finishing. See [Benchmarks](#benchmarks).
@@ -88,21 +93,59 @@ Construction and loading, same 1M-document corpus as above:
 
 | Operation | Time | Throughput | Heap | Allocs |
 |---|---|---|---|---|
-| `BuildFrom` | 1.80 s | — | 1.70 GB | 21.4M |
-| `Writer.Batch` + `Writer.Merge` (1M docs to one segment on disk) | 1.95 s | — | 1.75 GB | 21.4M |
-| `Merge` 2×500K→1M | 0.74 s | 1,037 MB/s | 0.95 GB | 15.0M |
-| `Load` | 3.4 ms | — | 2.1 KB | 7 |
+| `BuildFrom` | 1.75 s | — | 1.70 GB | 21.2M |
+| `Writer.Batch` + `Writer.Merge` (1M docs to one segment on disk) | 1.96 s | — | 1.75 GB | 21.2M |
+| `Merge` 2×500K→1M | 0.87 s | 880 MB/s | 0.95 GB\* | 15.0M\* |
+| `Load` | 3.6 ms | — | 2.1 KB | 7 |
 
 `Load` maps the file and slices it without reading the pages, so its time does not grow with the amount of data read and no throughput figure is given. Heap is the total allocated per operation (`B/op`), not peak resident memory.
+
+\* From an earlier run with `-benchmem`; this run measured the merge's time only. The merge code has not changed since.
 
 Queries, same 1,000-document corpus as above:
 
 | Query | textiplex |
 |---|---|
-| Combined (Must + Should + MustNot) | 4.7 µs / 60 allocs |
+| Combined (Must + Should + MustNot) | 4.3 µs / 60 allocs |
 | Selective | 1.2 µs / 38 allocs |
-| Should | 47.9 µs / 65 allocs |
-| Must | 52.4 µs / 79 allocs |
+| Should | 46.7 µs / 65 allocs |
+| Must | 43.9 µs / 79 allocs |
+
+Unfielded terms over indexes with several fields. An unfielded term is looked up in every field. Each index has 1,000 documents; every field holds ten terms shared by all documents, and the first field also holds one term unique to each document. *Selective* is one Must term held by a single document; *should* is two terms held by every document in every field.
+
+| Fields | Selective | Should |
+|---|---|---|
+| 1 | 1.0 µs / 37 allocs | 86 µs / 48 allocs |
+| 4 | 1.0 µs / 37 allocs | 161 µs / 132 allocs |
+| 16 | 1.6 µs / 37 allocs | 431 µs / 468 allocs |
+| 32 | 2.1 µs / 37 allocs | 828 µs / 916 allocs |
+
+Sorting by a field (`FieldScore` + `ResolveScores`): all 10,000 documents of an index, by a numeric field with 1,000 distinct values. The cost grows with the number of distinct values in the field, not with the number of matches.
+
+| Documents with a value | Time | Allocs |
+|---|---|---|
+| All | 9.0 ms | 10,785 |
+| Half | 11.0 ms | 11,450 |
+
+End to end through `Reader.QueryString`: parsing and compiling the query, filtering, scoring or sorting, and copying out the first page of 10 ids. The index has 5,000 documents with an English `title` and `body`, a keyword `kind` and an integer `age` (90 distinct values).
+
+| Query | Time / allocs |
+|---|---|
+| `+uniq2500` (selective) | 7.1 µs / 119 |
+| `fox river` (every document matches) | 501 µs / 194 |
+| `+fox river -stone` | 37.3 µs / 237 |
+| `+kind:book title:fox` | 115 µs / 237 |
+| `+age:>=20 +age:<60` (range) | 507 µs / 1,526 |
+| `+kind:book`, sorted by `age` | 90.8 µs / 710 |
+| `+kind:book`, sorted by `age`, reversed | 90.2 µs / 710 |
+
+Parsing the query string (`dorks.Parse`), alone and followed by `Compile`. `QueryString` pays both on every call; to run the same query many times, compile it once and pass it to `Reader.Query`.
+
+| Query | Parse | Parse + compile |
+|---|---|---|
+| `+jon +snow winterfell -lannister north wall` | 22.3 µs / 252 allocs | 32.3 µs / 295 allocs |
+| `+pingüino +Zürich 東京 -Москва crème brûlée` | 22.3 µs / 252 allocs | 24.1 µs / 301 allocs |
+| `+age:>=30 -country:UK name:jon~1 title:x;2 "New York"` | 33.8 µs / 381 allocs | 33.6 µs / 422 allocs |
 
 ## File format
 
@@ -320,7 +363,7 @@ for docId := range seq {
 
 `Close` and `Reset` wait for queries that are reading the index. An iteration that is still running when the reader is closed or reset stops early rather than reading the closed index. It is safe to call them from inside the loop.
 
-`skip` is a zero-based offset that skips the first N results — use it for pagination. `reverse` inverts the iteration order over the scored result set.
+`skip` is a zero-based offset that skips the first N results — use it for pagination. `reverse` inverts the iteration order over the scored result set. Documents with equal scores come in index order, and identical queries score identically bit for bit, so pages of the same index fetched with `skip` neither overlap nor miss documents.
 
 Every document that matches the query is returned, whatever the sort. Documents the ranking gives no score — no value in the sort field, or a BM25 score of 0 (for example a Must boosted `;0` used as a pure filter) — come after the ranked ones in both directions; `reverse` inverts the ranked documents only, and `skip` counts from the start of the whole sequence.
 
@@ -335,6 +378,7 @@ The query language maps 1:1 to Lucene and Bluge query string syntax.
 | `term` | Should contain term (contributes to BM25 score) |
 | `field:term` | Restrict match to a specific field |
 | `+field:term -other:val` | Field-scoped AND/NOT |
+| `term~k` | Fuzzy: terms within edit distance `k` (opt-in, see below) |
 
 Examples:
 
@@ -343,6 +387,12 @@ Examples:
 +country:USA                  // must match USA in the country field
 +Grace +country:USA           // AND across field and default fields
 +David -country:UK            // David anywhere, but not if country is UK
+```
+
+Fuzzy matching is off by default, because each `term~k` runs a Levenshtein automaton over the term dictionary of every field the term is missing from. With it off, `term~k` matches the exact term only. Enable it on the reader before `Reset`; `LevenshteinMaxK` is the largest edit distance a query may ask for (larger `k` are capped to it, and to 3), and `LevenshteinM` caps how many terms one fuzzy term expands to per field (default 10):
+
+```go
+reader := &textiplex.Reader{DefaultTokenizer: en.Tokenizer, LevenshteinMaxK: 1}
 ```
 
 #### Sort modes

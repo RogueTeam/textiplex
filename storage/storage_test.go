@@ -160,7 +160,7 @@ func TestFieldStructure(t *testing.T) {
 			var s storage.Storage
 			s.BuildFrom(tc.docs...)
 
-			field, ok := s.Fields[tc.fieldHash]
+			field, ok := s.Fields.Map[tc.fieldHash]
 			if !assertions.True(ok, "field %d must exist", tc.fieldHash) {
 				return
 			}
@@ -242,7 +242,7 @@ func TestPostingLists(t *testing.T) {
 			var s storage.Storage
 			s.BuildFrom(tc.docs...)
 
-			field, ok := s.Fields[tc.fieldHash]
+			field, ok := s.Fields.Map[tc.fieldHash]
 			if !assertions.True(ok) {
 				return
 			}
@@ -312,7 +312,7 @@ func TestTokenFrequencies(t *testing.T) {
 			var s storage.Storage
 			s.BuildFrom(tc.docs...)
 
-			field, ok := s.Fields[tc.fieldHash]
+			field, ok := s.Fields.Map[tc.fieldHash]
 			if !assertions.True(ok) {
 				return
 			}
@@ -410,15 +410,15 @@ func TestRoundTrip(t *testing.T) {
 				assertions.Equal(id, loaded.DocumentsIds[i], "doc id at index %d", i)
 			}
 
-			assertions.Len(loaded.Fields, len(original.Fields))
+			assertions.Len(loaded.Fields.Map, len(original.Fields.Map))
 
 			var origBitmapForPostingListRetrieval, loadedBitmapForPostingListRetrieval roaring.Bitmap
 
-			for hash, origField := range original.Fields {
+			for hash, origField := range original.Fields.Map {
 				t.Run("field", func(t *testing.T) {
 					assertions := assert.New(t)
 
-					loadedField, ok := loaded.Fields[hash]
+					loadedField, ok := loaded.Fields.Map[hash]
 					if !assertions.True(ok, "field %x must survive round-trip", hash) {
 						return
 					}
@@ -493,7 +493,7 @@ func TestReset(t *testing.T) {
 			s.Reset()
 			assertions.False(s.Initialized)
 			assertions.Nil(s.DocumentsIds)
-			assertions.Nil(s.Fields)
+			assertions.Nil(s.Fields.Map)
 			assertions.Zero(s.PostingLists)
 			assertions.Nil(s.TokenFrequencies)
 

@@ -270,6 +270,48 @@ func TestBM25IdenticalQueriesScoreIdentically(t *testing.T) {
 	}
 }
 
+// Unfielded keywords visit the fields in Storage.Fields.SortedFields order,
+// which belongs to the index, not to how its fields were inserted: BuildFrom
+// sets them in map order and Load in file order, and both must score the same
+// query bit for bit the same.
+func TestUnfieldedKeywordScoresSameBuiltAndLoaded(t *testing.T) {
+	assertions := assert.New(t)
+
+	var docs []*storage.Document
+	for i := range 40 {
+		var fields []*storage.FieldDefinition
+		for f := range 5 {
+			if (i+f)%3 == 0 {
+				continue
+			}
+			fields = append(fields, testsuite.MakeField(uint64(200+f*7919), uint32(2+(i*f)%9),
+				testsuite.MakeToken("t", uint32(1+(i+f)%4)), testsuite.MakeToken("u", 1)))
+		}
+		docs = append(docs, testsuite.MakeDoc(fmt.Sprintf("d%02d", i), fields...))
+	}
+	built := buildStorage(docs...)
+	loaded := testsuite.RoundTrip(t, built)
+	if !assertions.NotNil(loaded) || !assertions.Len(built.Fields.SortedFields(), 5) {
+		return
+	}
+
+	run := func(s *storage.Storage) (bits []uint32, order []string) {
+		q := &query.SimpleQuery{}
+		q.Shoulds.Keyword([]byte("t"), 1.0, 0)
+		q.Musts.Keyword([]byte("u"), 1.0, 0)
+		scores, ctx := testsuite.RunQuery(q, s)
+		for _, score := range ctx.Scoring.Scores {
+			bits = append(bits, math.Float32bits(score.Value))
+		}
+		return bits, testsuite.ResolveDocumentIndexes(s, scores)
+	}
+	wantBits, wantOrder := run(built)
+	assertions.Len(wantOrder, 40)
+	bits, order := run(loaded)
+	assertions.Equal(wantBits, bits, "built and loaded must score bit for bit the same")
+	assertions.Equal(wantOrder, order)
+}
+
 // A document listing tokens in a field with a length of 0 got no length entry:
 // a token held by every doc got IDF 0 (more postings than lengths) and scored
 // nothing, and a sparse token made the scorer index past the length table.
@@ -304,10 +346,10 @@ func TestBM25DocWithTokensButZeroLength(t *testing.T) {
 // Field sort and ResolveScores
 // ══════════════════════════════════════════════════════════════════════════════
 
-// FieldScore leaves the scores in rank order and ResolveScores must keep an
-// already ranked slice as it is, ties included: past 2^24 candidates FieldScore's
-// consecutive ranks round to the same float32 and only their position orders
-// them.
+// FieldScore leaves the scores in rank order, marked Ranked, and ResolveScores
+// must keep such a slice as it is, ties included: past 2^24 candidates
+// FieldScore's consecutive ranks round to the same float32 and only their
+// position orders them.
 func TestResolveScoresKeepsRankedOrderOfTies(t *testing.T) {
 	assertions := assert.New(t)
 
@@ -320,15 +362,66 @@ func TestResolveScoresKeepsRankedOrderOfTies(t *testing.T) {
 	}
 	assertions.Equal(ranked[0].Value, ranked[1].Value, "the test needs a float32 tie")
 
-	ctx := &query.QueryContext{Scoring: query.Scoring{Scores: slices.Clone(ranked)}}
+	ctx := &query.QueryContext{Scoring: query.Scoring{Scores: slices.Clone(ranked), Ranked: true}}
 	searcher := query.New(buildStorage())
 	assertions.Equal(ranked, searcher.ResolveScores(ctx, true), "copy")
 	assertions.Equal(ranked, searcher.ResolveScores(ctx, false), "in place")
 
 	// Unordered scores are still sorted best first.
-	ctx.Scoring.Scores = []query.Score{{Index: 0, Value: 1}, {Index: 1, Value: 3}, {Index: 2, Value: 2}}
+	ctx.Scoring = query.Scoring{Scores: []query.Score{{Index: 0, Value: 1}, {Index: 1, Value: 3}, {Index: 2, Value: 2}}}
 	got := searcher.ResolveScores(ctx, false)
 	assertions.Equal([]float32{3, 2, 1}, []float32{got[0].Value, got[1].Value, got[2].Value})
+}
+
+// Scores that are not Ranked come back in a total order: best first, equal
+// scores by document index, however they were laid out. Pagination with skip
+// relies on it: an unstable sort could otherwise order ties differently from
+// one call to the next.
+func TestResolveScoresOrdersTiesByIndex(t *testing.T) {
+	assertions := assert.New(t)
+
+	searcher := query.New(buildStorage())
+	want := []query.Score{
+		{Index: 2, Value: 3}, {Index: 5, Value: 3}, {Index: 8, Value: 3},
+		{Index: 0, Value: 1}, {Index: 4, Value: 1},
+		{Index: 1, Value: 0}, {Index: 9, Value: 0},
+	}
+	r := rand.New(rand.NewPCG(3, 5))
+	for range 20 {
+		shuffled := slices.Clone(want)
+		r.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
+		ctx := &query.QueryContext{Scoring: query.Scoring{Scores: shuffled}}
+		if !assertions.Equal(want, searcher.ResolveScores(ctx, false)) {
+			return
+		}
+	}
+}
+
+// Scoring.Reset (BM25Score) clears Ranked, so a context reused after a field
+// sort is sorted again.
+func TestScoringResetClearsRanked(t *testing.T) {
+	assertions := assert.New(t)
+
+	s := buildStorage(
+		testsuite.MakeDoc("a", testsuite.MakeField(fieldBodyC, 1, testsuite.MakeToken("x", 1))),
+		testsuite.MakeDoc("b", testsuite.MakeField(fieldBodyC, 9, testsuite.MakeToken("x", 9))),
+	)
+	searcher := query.New(s)
+	ctx := &query.QueryContext{}
+	q := &query.SimpleQuery{}
+	q.Shoulds.Keyword([]byte("x"), 1.0, 0)
+
+	searcher.FilterDocuments(ctx, q)
+	searcher.FieldScore(ctx, fieldBodyC)
+	assertions.True(ctx.Scoring.Ranked)
+
+	searcher.FilterDocuments(ctx, q)
+	searcher.BM25Score(ctx, q)
+	assertions.False(ctx.Scoring.Ranked)
+	scores := searcher.ResolveScores(ctx, true)
+	if assertions.Len(scores, 2) {
+		assertions.Equal("b", testsuite.ResolveDocumentIndexes(s, scores)[0], "the higher BM25 score first")
+	}
 }
 
 // FieldScore with more than 2^24 candidates: the ranks of the first documents
@@ -401,10 +494,11 @@ func TestFilterDocumentsReusedContext(t *testing.T) {
 // Fuzzy keywords
 // ══════════════════════════════════════════════════════════════════════════════
 
-// LevenshteinMaxK's zero value disabled fuzzy matching, unlike every other
-// zero knob of Searcher (LevenshteinM, the BM25 parameters), so "jon~1" did
-// nothing through a Reader, whose Searcher is query.New's.
-func TestFuzzyZeroValueSearcherUsesDefaults(t *testing.T) {
+// Fuzzy matching is opt-in: a zero-value Searcher matches "jon~1" exactly
+// (so not "john"), a positive LevenshteinMaxK enables it (capped to
+// levenshtein.MaxK, so a large value still works), and a negative one or a
+// negative LevenshteinM disables it.
+func TestFuzzyIsOptIn(t *testing.T) {
 	assertions := assert.New(t)
 
 	s := buildStorage(testsuite.MakeDoc("john", testsuite.MakeField(fieldBodyC, 1, testsuite.MakeToken("john", 1))))
@@ -423,13 +517,19 @@ func TestFuzzyZeroValueSearcherUsesDefaults(t *testing.T) {
 		"should field keyword": func(q *query.SimpleQuery) { q.Shoulds.FieldKeyword(fieldBodyC, []byte("jon"), 1.0, 1) },
 		"must field keyword":   func(q *query.SimpleQuery) { q.Musts.FieldKeyword(fieldBodyC, []byte("jon"), 1.0, 1) },
 	}
+	with := func(maxK, m int) *query.Searcher {
+		searcher := query.New(s)
+		searcher.LevenshteinMaxK = maxK
+		searcher.LevenshteinM = m
+		return searcher
+	}
 
 	for name, build := range clauses {
-		assertions.Equal([]string{"john"}, matched(query.New(s), build), "%s: zero LevenshteinMaxK means levenshtein.DefaultK", name)
-
-		disabled := query.New(s)
-		disabled.LevenshteinMaxK = -1
-		assertions.Empty(matched(disabled, build), "%s: negative LevenshteinMaxK disables fuzzy matching", name)
+		assertions.Empty(matched(query.New(s), build), "%s: fuzzy matching is off by default", name)
+		assertions.Equal([]string{"john"}, matched(with(levenshtein.DefaultK, 0), build), "%s: positive LevenshteinMaxK enables it", name)
+		assertions.Equal([]string{"john"}, matched(with(levenshtein.MaxK+5, 0), build), "%s: LevenshteinMaxK above levenshtein.MaxK is capped, not rejected", name)
+		assertions.Empty(matched(with(-1, 0), build), "%s: negative LevenshteinMaxK disables fuzzy matching", name)
+		assertions.Empty(matched(with(levenshtein.DefaultK, -1), build), "%s: negative LevenshteinM disables fuzzy matching", name)
 	}
 }
 

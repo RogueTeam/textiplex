@@ -6,6 +6,7 @@ import (
 
 	"github.com/RogueTeam/textiplex"
 	"github.com/RogueTeam/textiplex/fields"
+	"github.com/RogueTeam/textiplex/levenshtein"
 	"github.com/RogueTeam/textiplex/pool"
 	"github.com/RogueTeam/textiplex/storage"
 	"github.com/RogueTeam/textiplex/tokenizer"
@@ -31,6 +32,13 @@ type readerDoc struct {
 // Reader over them. Keyword and integer fields get their tokenizers; allField,
 // when set, pins bare terms to that field.
 func openReader(t *testing.T, def tokenizer.Tokenizer, allField string, docs ...readerDoc) *textiplex.Reader {
+	t.Helper()
+	return openReaderWith(t, nil, def, allField, docs...)
+}
+
+// openReaderWith is openReader with configure applied to the Reader before
+// Reset, for the settings Reset copies into the Searcher.
+func openReaderWith(t *testing.T, configure func(*textiplex.Reader), def tokenizer.Tokenizer, allField string, docs ...readerDoc) *textiplex.Reader {
 	t.Helper()
 	assertions := assert.New(t)
 
@@ -69,6 +77,9 @@ func openReader(t *testing.T, def tokenizer.Tokenizer, allField string, docs ...
 	reader := &textiplex.Reader{DefaultTokenizer: def, FieldTokenizers: fieldTokenizers}
 	if allField != "" {
 		reader.AllField = xxh3.HashString(allField)
+	}
+	if configure != nil {
+		configure(reader)
 	}
 	if !assertions.NoError(reader.Reset(w.Directory)) {
 		t.FailNow()
@@ -252,23 +263,36 @@ func TestReaderBareMustMatchesAnyField(t *testing.T) {
 	}
 }
 
-// "term~k" was accepted but ignored: Reset builds a Searcher whose zero
-// LevenshteinMaxK disabled fuzzy matching. Long fuzzy terms must not panic.
-func TestReaderFuzzyWithDefaults(t *testing.T) {
-	assertions := assert.New(t)
+// Fuzzy matching is opt-in on the Reader: by default "term~k" matches its exact
+// term only, and Reader.LevenshteinMaxK enables it (Reset copies it into the
+// Searcher). Long fuzzy terms must not panic.
+func TestReaderFuzzyIsOptIn(t *testing.T) {
+	docs := []readerDoc{
+		{id: "john", text: map[string]string{"name": "John"}},
+		{id: "mary", text: map[string]string{"name": "Mary"}},
+	}
 
-	reader := openReader(t, en.Tokenizer, "",
-		readerDoc{id: "john", text: map[string]string{"name": "John"}},
-		readerDoc{id: "mary", text: map[string]string{"name": "Mary"}},
-	)
+	t.Run("off by default", func(t *testing.T) {
+		assertions := assert.New(t)
+		reader := openReader(t, en.Tokenizer, "", docs...)
+		assertions.Equal(0, reader.Searcher.LevenshteinMaxK)
+		assertions.Equal([]string{}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "jon~1"))
+		assertions.Equal([]string{}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "+name:jon~1"))
+		assertions.Equal([]string{"john"}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "john~1"), "the exact term still matches")
+	})
 
-	assertions.Equal([]string{"john"}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "jon~1"))
-	assertions.Equal([]string{"john"}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "+name:jon~1"))
-	assertions.Equal([]string{}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "+jon"), "no fuzzy without ~")
-	assertions.NotPanics(func() {
-		long := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-		assertions.Equal([]string{}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, long+"~1"))
-		assertions.Equal([]string{"john"}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "+john -"+long+"~1"))
+	t.Run("enabled", func(t *testing.T) {
+		assertions := assert.New(t)
+		reader := openReaderWith(t, func(r *textiplex.Reader) { r.LevenshteinMaxK = levenshtein.DefaultK }, en.Tokenizer, "", docs...)
+		assertions.Equal(levenshtein.DefaultK, reader.Searcher.LevenshteinMaxK, "Reset copies the setting")
+		assertions.Equal([]string{"john"}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "jon~1"))
+		assertions.Equal([]string{"john"}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "+name:jon~1"))
+		assertions.Equal([]string{}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "+jon"), "no fuzzy without ~")
+		assertions.NotPanics(func() {
+			long := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+			assertions.Equal([]string{}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, long+"~1"))
+			assertions.Equal([]string{"john"}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "+john -"+long+"~1"))
+		})
 	})
 }
 

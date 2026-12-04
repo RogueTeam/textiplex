@@ -14,9 +14,10 @@ import (
 // ... down, then the documents without a value in the field (all of them when
 // the field does not exist), in document order with score 0. Sorting does not
 // filter: those documents still match the query, they just have no value to
-// rank by. Because the scores are written in rank order, ResolveScores keeps
-// that order without sorting, which keeps the ranking exact past 2^24
-// candidates, where float32 can no longer tell consecutive ranks apart.
+// rank by. The scores are written in rank order and marked Ranked, so
+// ResolveScores keeps that order without looking at them, which keeps the
+// ranking exact past 2^24 candidates, where float32 can no longer tell
+// consecutive ranks apart.
 //
 // Unlike after BM25Score, ctx.Scoring.Scores is not in document order
 // afterwards, so Scoring.Add and Scoring.Get do not apply to it.
@@ -26,7 +27,7 @@ func (s *Searcher) FieldScore(ctx *QueryContext, fieldHash uint64) {
 
 	// Documents not yet ranked. Read only unless the field exists.
 	pending := &ctx.Bitmap
-	if field, found := s.Storage.Fields[fieldHash]; found {
+	if field, found := s.Storage.Fields.Map[fieldHash]; found {
 		pending = ctx.Bitmap.Clone()
 
 		var retrievalBitmap roaring.Bitmap
@@ -59,5 +60,5 @@ func (s *Searcher) FieldScore(ctx *QueryContext, fieldHash uint64) {
 		}
 	}
 
-	ctx.Scoring.Scores = scores
+	ctx.Scoring = Scoring{Scores: scores, Ranked: true}
 }

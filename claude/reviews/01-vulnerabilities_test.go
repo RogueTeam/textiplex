@@ -540,7 +540,7 @@ func TestRegression_FailedLoadLeavesStorageEmpty(t *testing.T) {
 	if !errors.Is(err, storage.ErrCorrupt) {
 		t.Fatalf("Load err=%v, want ErrCorrupt", err)
 	}
-	if s.DocumentsIds != nil || s.Buffer != nil || s.File != nil || s.Fields != nil {
+	if s.DocumentsIds != nil || s.Buffer != nil || s.File != nil || s.Fields.Map != nil {
 		t.Fatal("failed Load left state behind")
 	}
 }
@@ -753,7 +753,7 @@ func TestRegression_DuplicateTokensAreSummed(t *testing.T) {
 	if err := s.Verify(); err != nil {
 		t.Fatal(err)
 	}
-	tok, ok := s.Fields[xxh3.HashString(tagField)].Tokens.GetString("alpha")
+	tok, ok := s.Fields.Map[xxh3.HashString(tagField)].Tokens.GetString("alpha")
 	if !ok {
 		t.Fatal("alpha missing")
 	}

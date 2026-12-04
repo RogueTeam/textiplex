@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// assertSortedFields checks that SortedFields holds exactly the fields of Map,
-// each once, in ascending hash order.
+// assertSortedFields checks that SortedFields holds the hash of every field of
+// Map, each once, in ascending order.
 func assertSortedFields(t *testing.T, table *storage.FieldsTable) {
 	t.Helper()
 	assertions := assert.New(t)
@@ -22,16 +22,16 @@ func assertSortedFields(t *testing.T, table *storage.FieldsTable) {
 	slices.Sort(hashes)
 
 	sorted := table.SortedFields()
-	if !assertions.Len(sorted, len(hashes)) {
+	if len(hashes) == 0 {
+		assertions.Empty(sorted)
 		return
 	}
-	for i, hash := range hashes {
-		assertions.Same(table.Map[hash], sorted[i], "position %d holds the field of hash %#x", i, hash)
-	}
+	assertions.Equal(hashes, sorted)
 }
 
-// The order is the table's, whatever order fields are set in, and setting a
-// hash again replaces its field in both views.
+// The order is the table's, whatever order fields are set in; it is sorted
+// once and reused until the next Set; and setting a hash again replaces its
+// field without adding a second entry.
 func TestFieldsTableSet(t *testing.T) {
 	assertions := assert.New(t)
 
@@ -51,6 +51,9 @@ func TestFieldsTableSet(t *testing.T) {
 	assertSortedFields(t, &backward)
 	assertions.Equal(forward.SortedFields(), backward.SortedFields(), "insertion order does not matter")
 
+	first, again := forward.SortedFields(), forward.SortedFields()
+	assertions.True(&first[0] == &again[0], "sorted once, then served from the table")
+
 	replacement := &storage.Field{}
 	forward.Set(42, replacement)
 	assertions.Len(forward.SortedFields(), len(hashes), "a replaced hash is not added twice")
@@ -59,8 +62,8 @@ func TestFieldsTableSet(t *testing.T) {
 }
 
 // BuildFrom and Load fill the table through Set, so a built or loaded storage
-// carries its fields in hash order and queries never sort them; Close drops
-// the table with the rest of the storage.
+// lists its fields in hash order; Close drops the table with the rest of the
+// storage.
 func TestFieldsTableBuiltAndLoaded(t *testing.T) {
 	assertions := assert.New(t)
 

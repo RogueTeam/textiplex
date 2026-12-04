@@ -27,6 +27,14 @@ type Reader struct {
 	// Is caller responsability to populate this field
 	// Default tokenizer used by the search engine when fields matches
 	FieldTokenizers map[uint64]tokenizer.Tokenizer
+	// Fuzzy matching of "term~k" query terms, off by default: with zero (or a
+	// negative value) "term~k" matches its exact term only. A positive value is
+	// the largest edit distance a query may use (larger k are capped to it, and
+	// to levenshtein.MaxK). Copied into the Searcher by Reset.
+	LevenshteinMaxK int
+	// Most terms one fuzzy term expands to in each field. Zero means
+	// levenshtein.DefaultM. Copied into the Searcher by Reset.
+	LevenshteinM int
 	// Caller should not populate the storage
 	// Use Reset(dir)
 	Storage storage.Storage
@@ -197,6 +205,8 @@ func (r *Reader) Reset(dir string) (err error) {
 		}
 
 		r.Searcher = query.New(&r.Storage)
+		r.Searcher.LevenshteinMaxK = r.LevenshteinMaxK
+		r.Searcher.LevenshteinM = r.LevenshteinM
 		return nil
 	}
 }

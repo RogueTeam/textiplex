@@ -42,7 +42,7 @@ func (s *Storage) Verify() (err error) {
 	}
 
 	var bitmap roaring.Bitmap
-	for fieldHash, field := range s.Fields {
+	for fieldHash, field := range s.Fields.Map {
 		var previous uint32
 		for i := range field.DocumentLengths {
 			entry := &field.DocumentLengths[i]

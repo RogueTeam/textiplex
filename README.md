@@ -320,7 +320,7 @@ for docId := range seq {
 
 `Close` and `Reset` wait for queries that are reading the index. An iteration that is still running when the reader is closed or reset stops early rather than reading the closed index. It is safe to call them from inside the loop.
 
-`skip` is a zero-based offset that skips the first N results — use it for pagination. `reverse` inverts the iteration order over the scored result set.
+`skip` is a zero-based offset that skips the first N results — use it for pagination. `reverse` inverts the iteration order over the scored result set. Documents with equal scores come in index order, and identical queries score identically bit for bit, so pages of the same index fetched with `skip` neither overlap nor miss documents.
 
 Every document that matches the query is returned, whatever the sort. Documents the ranking gives no score — no value in the sort field, or a BM25 score of 0 (for example a Must boosted `;0` used as a pure filter) — come after the ranked ones in both directions; `reverse` inverts the ranked documents only, and `skip` counts from the start of the whole sequence.
 
@@ -335,6 +335,7 @@ The query language maps 1:1 to Lucene and Bluge query string syntax.
 | `term` | Should contain term (contributes to BM25 score) |
 | `field:term` | Restrict match to a specific field |
 | `+field:term -other:val` | Field-scoped AND/NOT |
+| `term~k` | Fuzzy: terms within edit distance `k` (opt-in, see below) |
 
 Examples:
 
@@ -343,6 +344,12 @@ Examples:
 +country:USA                  // must match USA in the country field
 +Grace +country:USA           // AND across field and default fields
 +David -country:UK            // David anywhere, but not if country is UK
+```
+
+Fuzzy matching is off by default, because each `term~k` runs a Levenshtein automaton over the term dictionary of every field the term is missing from. With it off, `term~k` matches the exact term only. Enable it on the reader before `Reset`; `LevenshteinMaxK` is the largest edit distance a query may ask for (larger `k` are capped to it, and to 3), and `LevenshteinM` caps how many terms one fuzzy term expands to per field (default 10):
+
+```go
+reader := &textiplex.Reader{DefaultTokenizer: en.Tokenizer, LevenshteinMaxK: 1}
 ```
 
 #### Sort modes

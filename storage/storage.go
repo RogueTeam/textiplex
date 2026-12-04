@@ -8,6 +8,7 @@ import (
 	"io"
 	"iter"
 	"os"
+	"slices"
 	"strings"
 	"unsafe"
 
@@ -132,6 +133,51 @@ type Field struct {
 	// DocumentLength entries
 	// Keys are indexes of the documents
 	DocumentLengths DocumentsLengths
+}
+
+// FieldsTable holds a storage's fields: by hash in Map, and in ascending hash
+// order in SortedFields, for code that visits every field. The order is fixed,
+// so BM25 adds a document's per-field scores in the same order on every query
+// (float addition is not associative), and Set builds it, so reading it costs
+// nothing per query. The zero value is an empty table.
+//
+// Map is exported for lookups and ranging only: add fields with Set, which
+// keeps both views in step. Set is for building a table; a built table is
+// read-only and safe for concurrent readers.
+type FieldsTable struct {
+	Map          map[uint64]*Field
+	sortedHashes []uint64
+}
+
+// Set adds field under hash, or replaces the field already there. A new hash
+// costs a binary search and an insertion into the sorted views: O(fields), so
+// building a table of n fields is O(n²) moves of 16 bytes, small next to
+// building the fields themselves.
+func (t *FieldsTable) Set(hash uint64, field *Field) {
+	if t.Map == nil {
+		t.Map = make(map[uint64]*Field)
+	}
+	t.Map[hash] = field
+	// Maintain the nil comparison to prevent more memory write preasure (reading is cheaper than writing)
+	if t.sortedHashes != nil {
+		t.sortedHashes = nil
+	}
+}
+
+// SortedFields returns every field in ascending hash order. The slice belongs
+// to the table: do not modify it.
+func (t *FieldsTable) SortedFields() []uint64 {
+	if len(t.sortedHashes) == len(t.Map) {
+		return t.sortedHashes
+	}
+
+	sortedHashes := make([]uint64, 0, len(t.Map))
+	for hash := range t.Map {
+		sortedHashes = append(sortedHashes, hash)
+	}
+	slices.Sort(sortedHashes)
+	t.sortedHashes = sortedHashes
+	return t.sortedHashes
 }
 
 type PostingLists struct {
@@ -353,8 +399,9 @@ type Storage struct {
 	Buffer []byte
 	// File reference
 	File *os.File
-	// Fast reference to mapped fields for O(1) lookups
-	Fields map[uint64]*Field
+	// The storage's fields: Fields.Map for lookups by hash, Fields.SortedFields
+	// to visit every field in a fixed order.
+	Fields FieldsTable
 	// Documents mapped only unce to the sub-slices of buffer for quick convertion between
 	// index form and human-readble form
 	DocumentsIds []DocumentId
@@ -384,7 +431,7 @@ func (s *Storage) frequenciesOf(token *Token) (freqs TokenFrequencies, err error
 
 func (s *Storage) ColdInitialize() {
 	s.Version = CurrentVersion
-	s.Fields = make(map[uint64]*Field)
+	s.Fields = FieldsTable{}
 	s.Initialized = true
 }
 
@@ -622,7 +669,7 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 			pd.Freqs = nil
 		}
 
-		s.Fields[fieldHash] = field
+		s.Fields.Set(fieldHash, field)
 
 		// Release this field's accumulator before moving on, bounding the live
 		// working set to roughly a single field.
@@ -680,7 +727,7 @@ func (s *Storage) save(name string, noReplace bool) (err error) {
 		Magic:                     MagicNumber,
 		Version:                   CurrentVersion,
 		TotalDocuments:            uint32(len(s.DocumentsIds)),
-		FieldCount:                uint64(len(s.Fields)),
+		FieldCount:                uint64(len(s.Fields.Map)),
 		TotalPostingLists:         uint64(s.PostingLists.Len()),
 		TotalPostingListsDataSize: uint64(s.PostingLists.DataSize()),
 		TotalTokenFrequencies:     uint64(len(s.TokenFrequencies)),
@@ -707,7 +754,7 @@ func (s *Storage) save(name string, noReplace bool) (err error) {
 	}
 
 	// Write fields
-	for fieldHash, field := range s.Fields {
+	for fieldHash, field := range s.Fields.Map {
 		fieldHeader := FieldHeader{
 			Hash:                  fieldHash,
 			AvgDocumentLength:     field.AvgDocumentLength,
@@ -892,12 +939,12 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 		return err
 	}
 
-	// Bound the field count by the bytes available before allocating the map,
-	// so a tiny file cannot request an enormous allocation.
+	// Bound the field count by the bytes available, so a tiny file cannot make
+	// the loop below allocate fields it can never fill.
 	if header.FieldCount > uint64(len(rest))/uint64(FieldHeaderSize) {
 		return corruptf("header claims %d fields but only %d bytes remain", header.FieldCount, len(rest))
 	}
-	fields := make(map[uint64]*Field, header.FieldCount)
+	var fields FieldsTable
 	var fieldsPool = pool.New[Field](20)
 	for fieldIdx := range header.FieldCount {
 		fHeaders, err := mapSlice[FieldHeader](&rest, 1, "field header")
@@ -905,7 +952,7 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 			return err
 		}
 		fHeader := &fHeaders[0]
-		if _, duplicated := fields[fHeader.Hash]; duplicated {
+		if _, duplicated := fields.Map[fHeader.Hash]; duplicated {
 			return corruptf("field %d: hash %#x appears twice", fieldIdx, fHeader.Hash)
 		}
 
@@ -922,7 +969,7 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 		if err != nil {
 			return err
 		}
-		fields[fHeader.Hash] = field
+		fields.Set(fHeader.Hash, field)
 	}
 
 	plHeaders, err := mapSlice[PostingListHeader](&rest, header.TotalPostingLists, "posting list headers")

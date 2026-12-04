@@ -152,7 +152,7 @@ func TestRegression_RebuildFromOwnTokens(t *testing.T) {
 		if err := s.Load(os.Getenv("POC_FILE")); err != nil {
 			t.Fatal(err)
 		}
-		field := s.Fields[xxh3.HashString(tagField)]
+		field := s.Fields.Map[xxh3.HashString(tagField)]
 		var docs []*storage.Document
 		for i := range s.DocumentsIds {
 			fd := &storage.FieldDefinition{Hash: xxh3.HashString(tagField), Length: 1}
@@ -252,7 +252,7 @@ func TestRegression_MergeAverageLengthNotNaN(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	if avg := m.Fields[xxh3.HashString(tagField)].AvgDocumentLength; math.IsNaN(float64(avg)) {
+	if avg := m.Fields.Map[xxh3.HashString(tagField)].AvgDocumentLength; math.IsNaN(float64(avg)) {
 		t.Fatal("merged average document length is NaN")
 	}
 }

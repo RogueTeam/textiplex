@@ -2,8 +2,6 @@ package query
 
 import (
 	"bytes"
-	"cmp"
-	"slices"
 
 	"github.com/RoaringBitmap/roaring/v2"
 	"github.com/RogueTeam/textiplex/levenshtein"
@@ -88,42 +86,70 @@ type ClauseState struct {
 
 type HandleClauseFunc func(state *ClauseState)
 
+// keywordTokens appends to tokens the tokens of field that kw matches: its
+// exact term or, when the field lacks it and kw asks for fuzzy matching
+// (maxK > 0, see fuzzyLimits), at most m terms within its edit distance.
+func keywordTokens(field *storage.Field, kw *Keyword, maxK, m int, tokens []*storage.Token) []*storage.Token {
+	if token, found := field.Tokens.GetBytes(kw.Value); found {
+		return append(tokens, token)
+	}
+	if k := min(maxK, kw.Fuzzy); k > 0 {
+		for token := range levenshtein.New(k, m, kw.Value, field.Tokens).Matches() {
+			tokens = append(tokens, token)
+		}
+	}
+	return tokens
+}
+
+// rangeTokens appends to tokens the tokens of field inside r.
+func rangeTokens(field *storage.Field, r *Range, tokens []*storage.Token) []*storage.Token {
+	// An empty bound is open: it neither limits the range nor excludes the
+	// first or last token, whatever the capture mode says.
+	lo, hi := r.Low, r.High
+	excludeLo := len(lo) > 0 && (r.CaptureMode == RangeCaptureModeRight || r.CaptureMode == RangeCaptureModeNone)
+	excludeHi := len(hi) > 0 && (r.CaptureMode == RangeCaptureModeLeft || r.CaptureMode == RangeCaptureModeNone)
+	if len(lo) == 0 {
+		lo = nil
+	}
+	if len(hi) == 0 {
+		hi = nil
+	}
+
+	// IterBytes yields lo <= token <= hi, so only the first token can equal lo
+	// and only the last one can equal hi.
+	for token := range field.Tokens.IterBytes(lo, hi) {
+		if excludeLo {
+			excludeLo = false
+			if bytes.Equal(token.Value.Bytes(), lo) {
+				continue
+			}
+		}
+		if excludeHi && bytes.Equal(token.Value.Bytes(), hi) {
+			break
+		}
+		tokens = append(tokens, token)
+	}
+	return tokens
+}
+
 // Iterates about the matching fields + Tokens ignoring those entries that doesn't contain any token.
 // An unfielded keyword is reported once per field that holds it, so the handler
 // knows the field the tokens belong to (BM25 needs its lengths).
+//
+// An unfielded keyword visits the fields in Storage.Fields.SortedFields order,
+// which is fixed: BM25 adds each field's contribution to a document's float32
+// score in visiting order, so identical queries score identically, bit for bit.
 func (s *Searcher) Iter(c *Clause, handle HandleClauseFunc) {
 	var state ClauseState
+	maxK, m := s.fuzzyLimits()
 
 	if len(c.Keywords) > 0 {
-		// Visit the fields in a fixed order. BM25 adds each field's contribution
-		// to a document's float32 score in visiting order, and float addition is
-		// not associative: in map order the same query scored differently from
-		// one run to the next, which can swap near ties between two calls and
-		// make pages fetched with skip overlap or miss documents. The array keeps
-		// the usual handful of field hashes off the heap.
-		var fieldHashesArray [16]uint64
-		fieldHashes := fieldHashesArray[:0]
-		for fieldHash := range s.Storage.Fields {
-			fieldHashes = append(fieldHashes, fieldHash)
-		}
-		slices.Sort(fieldHashes)
+		fields := s.Storage.Fields.SortedFields()
 		for _, kw := range c.Keywords {
 			state.Boost = kw.Boost
-
-			for _, fieldHash := range fieldHashes {
-				state.Field = s.Storage.Fields[fieldHash]
-				state.Tokens = state.Tokens[:0]
-				token, tokenFound := state.Field.Tokens.GetBytes(kw.Value)
-
-				if tokenFound {
-					state.Tokens = append(state.Tokens, token)
-				} else if k, m := min(cmp.Or(s.LevenshteinMaxK, levenshtein.DefaultK), kw.Fuzzy), cmp.Or(s.LevenshteinM, levenshtein.DefaultM); k > 0 && m > 0 {
-					// Levenshtein use the fuzzyK of defined in the keyword
-					for token = range levenshtein.New(k, m, kw.Value, state.Field.Tokens).Matches() {
-						state.Tokens = append(state.Tokens, token)
-					}
-				}
-
+			for _, hash := range fields {
+				state.Field = s.Storage.Fields.Map[hash]
+				state.Tokens = keywordTokens(state.Field, kw, maxK, m, state.Tokens[:0])
 				if len(state.Tokens) != 0 {
 					handle(&state)
 				}
@@ -136,19 +162,10 @@ func (s *Searcher) Iter(c *Clause, handle HandleClauseFunc) {
 		state.Boost = entry.Value.Boost
 
 		var fieldFound bool
-		state.Field, fieldFound = s.Storage.Fields[entry.FieldHash]
+		state.Field, fieldFound = s.Storage.Fields.Map[entry.FieldHash]
 		if fieldFound {
-			token, found := state.Field.Tokens.GetBytes(entry.Value.Value)
-			if found {
-				state.Tokens = append(state.Tokens, token)
-			} else if k, m := min(cmp.Or(s.LevenshteinMaxK, levenshtein.DefaultK), entry.Value.Fuzzy), cmp.Or(s.LevenshteinM, levenshtein.DefaultM); k > 0 && m > 0 {
-				// Levenshtein use the fuzzyK of defined in the keyword
-				for token = range levenshtein.New(k, m, entry.Value.Value, state.Field.Tokens).Matches() {
-					state.Tokens = append(state.Tokens, token)
-				}
-			}
+			state.Tokens = keywordTokens(state.Field, &entry.Value, maxK, m, state.Tokens)
 		}
-
 		if len(state.Tokens) != 0 {
 			handle(&state)
 		}
@@ -159,35 +176,9 @@ func (s *Searcher) Iter(c *Clause, handle HandleClauseFunc) {
 		state.Boost = entry.Value.Boost
 
 		var fieldFound bool
-		state.Field, fieldFound = s.Storage.Fields[entry.FieldHash]
+		state.Field, fieldFound = s.Storage.Fields.Map[entry.FieldHash]
 		if fieldFound {
-			// An empty bound is open: it neither limits the range nor excludes
-			// the first or last token, whatever the capture mode says.
-			lo, hi := entry.Value.Low, entry.Value.High
-			mode := entry.Value.CaptureMode
-			excludeLo := len(lo) > 0 && (mode == RangeCaptureModeRight || mode == RangeCaptureModeNone)
-			excludeHi := len(hi) > 0 && (mode == RangeCaptureModeLeft || mode == RangeCaptureModeNone)
-			if len(lo) == 0 {
-				lo = nil
-			}
-			if len(hi) == 0 {
-				hi = nil
-			}
-
-			// IterBytes yields lo <= token <= hi, so only the first token can
-			// equal lo and only the last one can equal hi.
-			for token := range state.Field.Tokens.IterBytes(lo, hi) {
-				if excludeLo {
-					excludeLo = false
-					if bytes.Equal(token.Value.Bytes(), lo) {
-						continue
-					}
-				}
-				if excludeHi && bytes.Equal(token.Value.Bytes(), hi) {
-					break
-				}
-				state.Tokens = append(state.Tokens, token)
-			}
+			state.Tokens = rangeTokens(state.Field, &entry.Value, state.Tokens)
 		}
 		if len(state.Tokens) != 0 {
 			handle(&state)
@@ -206,27 +197,21 @@ type HandleClauseCondFunc func(state *ClauseState) (next bool)
 // not one condition per field.
 func (s *Searcher) IterCond(c *Clause, handle HandleClauseCondFunc) {
 	var state ClauseState
+	maxK, m := s.fuzzyLimits()
 
-	for _, kw := range c.Keywords {
-		state.Boost = kw.Boost
-		state.Field = nil
-		state.Tokens = state.Tokens[:0]
-
-		for _, field := range s.Storage.Fields {
-			token, tokenFound := field.Tokens.GetBytes(kw.Value)
-
-			if tokenFound {
-				state.Tokens = append(state.Tokens, token)
-			} else if k, m := min(cmp.Or(s.LevenshteinMaxK, levenshtein.DefaultK), kw.Fuzzy), cmp.Or(s.LevenshteinM, levenshtein.DefaultM); k > 0 && m > 0 {
-				// Levenshtein use the fuzzyK of defined in the keyword
-				for token = range levenshtein.New(k, m, kw.Value, field.Tokens).Matches() {
-					state.Tokens = append(state.Tokens, token)
-				}
+	if len(c.Keywords) > 0 {
+		fields := s.Storage.Fields.SortedFields()
+		for _, kw := range c.Keywords {
+			state.Boost = kw.Boost
+			state.Field = nil
+			state.Tokens = state.Tokens[:0]
+			for _, hash := range fields {
+				field := s.Storage.Fields.Map[hash]
+				state.Tokens = keywordTokens(field, kw, maxK, m, state.Tokens)
 			}
-		}
-
-		if !handle(&state) {
-			return
+			if !handle(&state) {
+				return
+			}
 		}
 	}
 
@@ -235,19 +220,10 @@ func (s *Searcher) IterCond(c *Clause, handle HandleClauseCondFunc) {
 		state.Boost = entry.Value.Boost
 
 		var fieldFound bool
-		state.Field, fieldFound = s.Storage.Fields[entry.FieldHash]
+		state.Field, fieldFound = s.Storage.Fields.Map[entry.FieldHash]
 		if fieldFound {
-			token, found := state.Field.Tokens.GetBytes(entry.Value.Value)
-			if found {
-				state.Tokens = append(state.Tokens, token)
-			} else if k, m := min(cmp.Or(s.LevenshteinMaxK, levenshtein.DefaultK), entry.Value.Fuzzy), cmp.Or(s.LevenshteinM, levenshtein.DefaultM); k > 0 && m > 0 {
-				// Levenshtein use the fuzzyK of defined in the keyword
-				for token = range levenshtein.New(k, m, entry.Value.Value, state.Field.Tokens).Matches() {
-					state.Tokens = append(state.Tokens, token)
-				}
-			}
+			state.Tokens = keywordTokens(state.Field, &entry.Value, maxK, m, state.Tokens)
 		}
-
 		if !handle(&state) {
 			return
 		}
@@ -258,35 +234,9 @@ func (s *Searcher) IterCond(c *Clause, handle HandleClauseCondFunc) {
 		state.Boost = entry.Value.Boost
 
 		var fieldFound bool
-		state.Field, fieldFound = s.Storage.Fields[entry.FieldHash]
+		state.Field, fieldFound = s.Storage.Fields.Map[entry.FieldHash]
 		if fieldFound {
-			// An empty bound is open: it neither limits the range nor excludes
-			// the first or last token, whatever the capture mode says.
-			lo, hi := entry.Value.Low, entry.Value.High
-			mode := entry.Value.CaptureMode
-			excludeLo := len(lo) > 0 && (mode == RangeCaptureModeRight || mode == RangeCaptureModeNone)
-			excludeHi := len(hi) > 0 && (mode == RangeCaptureModeLeft || mode == RangeCaptureModeNone)
-			if len(lo) == 0 {
-				lo = nil
-			}
-			if len(hi) == 0 {
-				hi = nil
-			}
-
-			// IterBytes yields lo <= token <= hi, so only the first token can
-			// equal lo and only the last one can equal hi.
-			for token := range state.Field.Tokens.IterBytes(lo, hi) {
-				if excludeLo {
-					excludeLo = false
-					if bytes.Equal(token.Value.Bytes(), lo) {
-						continue
-					}
-				}
-				if excludeHi && bytes.Equal(token.Value.Bytes(), hi) {
-					break
-				}
-				state.Tokens = append(state.Tokens, token)
-			}
+			state.Tokens = rangeTokens(state.Field, &entry.Value, state.Tokens)
 		}
 		if !handle(&state) {
 			return
@@ -296,6 +246,9 @@ func (s *Searcher) IterCond(c *Clause, handle HandleClauseCondFunc) {
 
 type Scoring struct {
 	Scores []Score
+	// Scores are already in their final order, best first (FieldScore writes
+	// them so): ResolveScores keeps them as they are. Reset clears it.
+	Ranked bool
 }
 
 func (s *Scoring) BinarySearch(guess int, docIdx uint32) (i int, found bool) {
@@ -324,6 +277,7 @@ type Score struct {
 
 func (s *Scoring) Reset(src *roaring.Bitmap) {
 	asArray := src.ToArray()
+	s.Ranked = false
 	s.Scores = make([]Score, len(asArray))
 	for i := range asArray {
 		s.Scores[i].Index = asArray[i]

@@ -52,7 +52,7 @@ func getToken(t *testing.T, s *storage.Storage, fieldHash uint64, value string) 
 	t.Helper()
 	assertions := assert.New(t)
 
-	field, ok := s.Fields[fieldHash]
+	field, ok := s.Fields.Map[fieldHash]
 	if !assertions.True(ok, "field %d must exist", fieldHash) {
 		t.FailNow()
 	}
@@ -116,7 +116,7 @@ func TestMergeDisjointFields(t *testing.T) {
 
 	merged := mergeAndLoad(t, &a, &b)
 
-	assertions.Len(merged.Fields, 2, "both disjoint fields must survive")
+	assertions.Len(merged.Fields.Map, 2, "both disjoint fields must survive")
 
 	// Field 1 token unchanged, doc index 0 (from a).
 	tokA := getToken(t, merged, 1, "contrato")
@@ -159,9 +159,9 @@ func TestMergeCollisionFieldDisjointTokens(t *testing.T) {
 
 	merged := mergeAndLoad(t, &a, &b)
 
-	assertions.Len(merged.Fields, 1, "collision field must be merged into one")
+	assertions.Len(merged.Fields.Map, 1, "collision field must be merged into one")
 
-	field := merged.Fields[1]
+	field := merged.Fields.Map[1]
 	assertions.Equal(2, len(field.Tokens), "both tokens present in merged field")
 
 	// avgdl recomputed over both docs: (4 + 2) / 2 == 3.
@@ -210,7 +210,7 @@ func TestMergeCollisionFieldSharedToken(t *testing.T) {
 
 	merged := mergeAndLoad(t, &a, &b)
 
-	assertions.Len(merged.Fields, 1)
+	assertions.Len(merged.Fields.Map, 1)
 	assertions.Len(merged.DocumentsIds, 3)
 
 	tok := getToken(t, merged, 1, "contrato")
@@ -233,7 +233,7 @@ func TestMergeCollisionFieldSharedToken(t *testing.T) {
 	)
 
 	// avgdl over all three docs: (3 + 1 + 2) / 3 == 2.
-	field := merged.Fields[1]
+	field := merged.Fields.Map[1]
 	assertions.InDelta(2.0, field.AvgDocumentLength, 0.0001)
 }
 
@@ -261,7 +261,7 @@ func TestMergeMixed(t *testing.T) {
 	merged := mergeAndLoad(t, &a, &b)
 
 	// Fields: 1 (A-only), 2 (B-only), 3 (collision) == 3 total.
-	assertions.Len(merged.Fields, 3)
+	assertions.Len(merged.Fields.Map, 3)
 
 	// A-only field 1, doc 0.
 	tok1 := getToken(t, merged, 1, "aonly")
@@ -272,7 +272,7 @@ func TestMergeMixed(t *testing.T) {
 	assertions.Equal([]uint32{1}, postingDocIDs(merged, tok2))
 
 	// Collision field 3.
-	field3 := merged.Fields[3]
+	field3 := merged.Fields.Map[3]
 	assertions.Equal(3, len(field3.Tokens), "shared, aside, bside")
 
 	shared := getToken(t, merged, 3, "shared")
@@ -312,7 +312,7 @@ func TestMergeHeaderCounts(t *testing.T) {
 	// 2 docs total.
 	assertions.Len(merged.DocumentsIds, 2)
 	// Fields 1, 2, 3 -> 3.
-	assertions.Len(merged.Fields, 3)
+	assertions.Len(merged.Fields.Map, 3)
 
 	// Posting lists: field1 token x (1), field2 token y (1), field3 token shared
 	// merged into a single posting list (1). Total 3.
@@ -339,7 +339,7 @@ func TestMergeWithEmpty(t *testing.T) {
 		merged := mergeAndLoad(t, &a, &b)
 
 		assertions.Len(merged.DocumentsIds, 1)
-		assertions.Len(merged.Fields, 1)
+		assertions.Len(merged.Fields.Map, 1)
 		tok := getToken(t, merged, 1, "only")
 		assertions.Equal([]uint32{0}, postingDocIDs(merged, tok))
 	})
@@ -357,7 +357,7 @@ func TestMergeWithEmpty(t *testing.T) {
 		merged := mergeAndLoad(t, &a, &b)
 
 		assertions.Len(merged.DocumentsIds, 1)
-		assertions.Len(merged.Fields, 1)
+		assertions.Len(merged.Fields.Map, 1)
 		tok := getToken(t, merged, 1, "only")
 		// a is empty so docOffset == 0, b's doc stays at index 0.
 		assertions.Equal([]uint32{0}, postingDocIDs(merged, tok))

@@ -60,10 +60,10 @@ func CountTokensBetweenCollisionFields(fieldA, fieldB *Field) (count uint64) {
 }
 
 func (m *Merger) preparationPass(ctx *MergeContext) (err error) {
-	ctx.FieldsOrder.A = make([]uint64, 0, len(ctx.StorageA.Fields))
+	ctx.FieldsOrder.A = make([]uint64, 0, len(ctx.StorageA.Fields.Map))
 
-	for fieldHash, field := range ctx.StorageA.Fields {
-		_, found := ctx.StorageB.Fields[fieldHash]
+	for fieldHash, field := range ctx.StorageA.Fields.Map {
+		_, found := ctx.StorageB.Fields.Map[fieldHash]
 		if found {
 			// Do not process collision fields yet
 			ctx.FieldsOrder.Collision = append(ctx.FieldsOrder.Collision, fieldHash)
@@ -83,10 +83,10 @@ func (m *Merger) preparationPass(ctx *MergeContext) (err error) {
 		}
 	}
 
-	ctx.FieldsOrder.B = make([]uint64, 0, len(ctx.StorageB.Fields)-len(ctx.FieldsOrder.Collision))
+	ctx.FieldsOrder.B = make([]uint64, 0, len(ctx.StorageB.Fields.Map)-len(ctx.FieldsOrder.Collision))
 	// Phase 3, write B's only fields
-	for fieldHash, field := range ctx.StorageB.Fields {
-		_, found := ctx.StorageA.Fields[fieldHash]
+	for fieldHash, field := range ctx.StorageB.Fields.Map {
+		_, found := ctx.StorageA.Fields.Map[fieldHash]
 		if found {
 			continue
 		}
@@ -107,8 +107,8 @@ func (m *Merger) preparationPass(ctx *MergeContext) (err error) {
 
 	// Phase 4, add collision fields
 	for _, fieldHash := range ctx.FieldsOrder.Collision {
-		fieldA := ctx.StorageA.Fields[fieldHash]
-		fieldB := ctx.StorageB.Fields[fieldHash]
+		fieldA := ctx.StorageA.Fields.Map[fieldHash]
+		fieldB := ctx.StorageB.Fields.Map[fieldHash]
 
 		//
 
@@ -444,7 +444,7 @@ func (m *Merger) Merge(name string, a, b *Storage) (err error) {
 
 	// Phase 2, write A's only fields
 	for _, fieldHash := range ctx.FieldsOrder.A {
-		field := ctx.StorageA.Fields[fieldHash]
+		field := ctx.StorageA.Fields.Map[fieldHash]
 
 		// Write field header to temporary fields file
 		_, err = ctx.DstW.Write(pointers.UnsafeValueBytes(&fieldHash))
@@ -525,7 +525,7 @@ func (m *Merger) Merge(name string, a, b *Storage) (err error) {
 
 	// Phase 3, write B's only fields
 	for _, fieldHash := range ctx.FieldsOrder.B {
-		field := ctx.StorageB.Fields[fieldHash]
+		field := ctx.StorageB.Fields.Map[fieldHash]
 
 		// Write field header to temporary fields file
 		_, err = ctx.DstW.Write(pointers.UnsafeValueBytes(&fieldHash))
@@ -616,8 +616,8 @@ func (m *Merger) Merge(name string, a, b *Storage) (err error) {
 
 	// Phase 4, add collision fields
 	for _, fieldHash := range ctx.FieldsOrder.Collision {
-		fieldA := a.Fields[fieldHash]
-		fieldB := b.Fields[fieldHash]
+		fieldA := a.Fields.Map[fieldHash]
+		fieldB := b.Fields.Map[fieldHash]
 
 		var totalDocumentLengths = fieldA.TotalDocumentsLength + fieldB.TotalDocumentsLength
 		if err = checkDocumentLengths(ctx.StorageA, fieldA); err != nil {

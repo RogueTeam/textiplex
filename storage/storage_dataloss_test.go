@@ -112,11 +112,11 @@ func verify(t *testing.T, label string, s *storage.Storage, tr *truth) {
 	}
 
 	// 2. Fields
-	if len(s.Fields) != len(tr.fields) {
-		t.Fatalf("%s: field count mismatch: got %d want %d", label, len(s.Fields), len(tr.fields))
+	if len(s.Fields.Map) != len(tr.fields) {
+		t.Fatalf("%s: field count mismatch: got %d want %d", label, len(s.Fields.Map), len(tr.fields))
 	}
 	for hash, tf := range tr.fields {
-		field, ok := s.Fields[hash]
+		field, ok := s.Fields.Map[hash]
 		if !ok {
 			t.Fatalf("%s: field %d missing", label, hash)
 		}

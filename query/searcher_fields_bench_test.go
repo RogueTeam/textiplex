@@ -58,8 +58,8 @@ func BenchmarkSearchUnfieldedFields(b *testing.B) {
 				q := &query.SimpleQuery{}
 				q.Musts.Keyword(target, 1.0, 0)
 				ctx := &query.QueryContext{}
-				searcher.FilterDocuments(ctx, q)
-				searcher.BM25Score(ctx, q)
+				searcher.FilterDocuments(ctx, []*query.SimpleQuery{q})
+				searcher.BM25Score(ctx, []*query.SimpleQuery{q})
 				_ = searcher.ResolveScores(ctx, false)
 			}
 		})
@@ -70,8 +70,8 @@ func BenchmarkSearchUnfieldedFields(b *testing.B) {
 				q.Shoulds.Keyword([]byte("term-1"), 1.0, 0)
 				q.Shoulds.Keyword([]byte("term-2"), 1.0, 0)
 				ctx := &query.QueryContext{}
-				searcher.FilterDocuments(ctx, q)
-				searcher.BM25Score(ctx, q)
+				searcher.FilterDocuments(ctx, []*query.SimpleQuery{q})
+				searcher.BM25Score(ctx, []*query.SimpleQuery{q})
 				_ = searcher.ResolveScores(ctx, false)
 			}
 		})

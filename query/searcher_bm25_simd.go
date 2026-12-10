@@ -18,7 +18,7 @@ import (
 // and one heap batch buffer per term walk, turns every walk into a plain
 // slice range, lets every per-term write land on a slice instead of a hashed
 // map, and collapses the map writes into one final pass.
-func (s *Searcher) BM25Score(ctx *QueryContext, q *SimpleQuery) {
+func (s *Searcher) BM25Score(ctx *QueryContext, qs []*SimpleQuery) {
 	ctx.Scoring.Reset(&ctx.Bitmap)
 
 	var saturation, lengthPenalty float32
@@ -34,23 +34,26 @@ func (s *Searcher) BM25Score(ctx *QueryContext, q *SimpleQuery) {
 		lengthPenalty = DefaultLengthPenalty
 	}
 
-	if q.Musts.Count() > 0 {
-		s.Iter(&q.Musts, func(state *ClauseState) {
-			s.AccumulateBM25(ctx, state, saturation, lengthPenalty)
-		})
-	}
-	if q.Shoulds.Count() > 0 {
-		s.Iter(&q.Shoulds, func(state *ClauseState) {
-			s.AccumulateBM25(ctx, state, saturation, lengthPenalty)
-		})
-	}
-}
-
-func (s *Searcher) AccumulateBM25(ctx *QueryContext, state *ClauseState, saturation, lengthPenalty float32) {
-	switch {
-	case archsimd.X86.AVX2() && (s.ForceSimd || ForceSimd):
-		s.AVX2AccumulateBM25(ctx, state, saturation, lengthPenalty)
-	default:
-		s.ScalarAccumulateBM25(ctx, state, saturation, lengthPenalty)
+	for _, q := range qs {
+		if q.Musts.Count() > 0 {
+			s.Iter(&q.Musts, func(state *ClauseState) {
+				switch {
+				case archsimd.X86.AVX2() && (s.ForceSimd || ForceSimd):
+					s.AVX2AccumulateBM25(ctx, state, saturation, lengthPenalty)
+				default:
+					s.ScalarAccumulateBM25(ctx, state, saturation, lengthPenalty)
+				}
+			})
+		}
+		if q.Shoulds.Count() > 0 {
+			s.Iter(&q.Shoulds, func(state *ClauseState) {
+				switch {
+				case archsimd.X86.AVX2() && (s.ForceSimd || ForceSimd):
+					s.AVX2AccumulateBM25(ctx, state, saturation, lengthPenalty)
+				default:
+					s.ScalarAccumulateBM25(ctx, state, saturation, lengthPenalty)
+				}
+			})
+		}
 	}
 }

@@ -65,8 +65,8 @@ func BenchmarkSearchShould(b *testing.B) {
 		q.Shoulds.Keyword([]byte("term-3"), 1.0, 0)
 
 		ctx := &query.QueryContext{}
-		searcher.FilterDocuments(ctx, q)
-		searcher.BM25Score(ctx, q)
+		searcher.FilterDocuments(ctx, []*query.SimpleQuery{q})
+		searcher.BM25Score(ctx, []*query.SimpleQuery{q})
 		// _ = q.BM25(ctx)
 	}
 }
@@ -88,8 +88,8 @@ func BenchmarkSearchMust(b *testing.B) {
 		q.Musts.Keyword([]byte("term-3"), 1.0, 0)
 
 		ctx := &query.QueryContext{}
-		searcher.FilterDocuments(ctx, q)
-		searcher.BM25Score(ctx, q)
+		searcher.FilterDocuments(ctx, []*query.SimpleQuery{q})
+		searcher.BM25Score(ctx, []*query.SimpleQuery{q})
 		// _ = q.BM25(ctx)
 	}
 }
@@ -111,8 +111,8 @@ func BenchmarkSearchCombined(b *testing.B) {
 		q.MustNots.Keyword([]byte("term-40"), 1.0, 0)
 
 		ctx := &query.QueryContext{}
-		searcher.FilterDocuments(ctx, q)
-		searcher.BM25Score(ctx, q)
+		searcher.FilterDocuments(ctx, []*query.SimpleQuery{q})
+		searcher.BM25Score(ctx, []*query.SimpleQuery{q})
 		// _ = q.BM25(ctx)
 	}
 }
@@ -132,8 +132,8 @@ func BenchmarkSearchSelective(b *testing.B) {
 		q.Musts.Keyword([]byte(target), 1.0, 0)
 
 		ctx := &query.QueryContext{}
-		searcher.FilterDocuments(ctx, q)
-		searcher.BM25Score(ctx, q)
+		searcher.FilterDocuments(ctx, []*query.SimpleQuery{q})
+		searcher.BM25Score(ctx, []*query.SimpleQuery{q})
 		// _ = q.BM25(ctx)
 	}
 }

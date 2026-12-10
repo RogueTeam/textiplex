@@ -70,7 +70,7 @@ func TestShouldSingleTerm(t *testing.T) {
 			q := &query.SimpleQuery{}
 			q.Shoulds.Keyword([]byte(tc.term), 1.0, 0)
 
-			scores, _ := testsuite.RunQuery(q, &s)
+			scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, &s)
 
 			if tc.wantEmpty {
 				assertions.Empty(scores, "no document should match")
@@ -107,7 +107,7 @@ func TestRankingByTermFrequency(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 
-	idxs, ctx := testsuite.RunQuery(q, &s)
+	idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, &s)
 
 	want := []string{"doc-hi", "doc-lo"}
 	assertions.Equal(want, testsuite.ResolveDocumentIndexes(&s, idxs), "higher TF must rank first")
@@ -133,7 +133,7 @@ func TestRankingByDocumentLength(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 
-	idxs, _ := testsuite.RunQuery(q, &s)
+	idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, &s)
 
 	assertions.Equal([]string{"doc-short", "doc-long"}, testsuite.ResolveDocumentIndexes(&s, idxs),
 		"shorter doc must rank first at equal TF")
@@ -159,7 +159,7 @@ func TestRankingByInverseDocumentFrequency(t *testing.T) {
 	q.Shoulds.Keyword([]byte("rare"), 1.0, 0)
 	q.Shoulds.Keyword([]byte("common"), 1.0, 0)
 
-	_, ctx := testsuite.RunQuery(q, &s)
+	_, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, &s)
 
 	rare, _ := testsuite.IndexOfDocument(&s, "doc-rare")
 	common, _ := testsuite.IndexOfDocument(&s, "doc-common")
@@ -187,7 +187,7 @@ func TestMustIntersection(t *testing.T) {
 	q.Musts.Keyword([]byte("contrato"), 1.0, 0)
 	q.Musts.Keyword([]byte("interventoria"), 1.0, 0)
 
-	idxs, _ := testsuite.RunQuery(q, &s)
+	idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, &s)
 
 	assertions.Equal([]string{"doc-ab"}, testsuite.ResolveDocumentIndexes(&s, idxs),
 		"only the doc containing both terms must survive intersection")
@@ -210,7 +210,7 @@ func TestMustNotExclusion(t *testing.T) {
 	q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 	q.MustNots.Keyword([]byte("vetado"), 1.0, 0)
 
-	idxs, ctx := testsuite.RunQuery(q, &s)
+	idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, &s)
 
 	assertions.Equal([]string{"doc-keep"}, testsuite.ResolveDocumentIndexes(&s, idxs),
 		"doc carrying the excluded term must be removed")
@@ -246,7 +246,7 @@ func TestCombinedClauses(t *testing.T) {
 	q.Shoulds.Keyword([]byte("bogota"), 1.0, 0)
 	q.MustNots.Keyword([]byte("anulado"), 1.0, 0)
 
-	idxs, _ := testsuite.RunQuery(q, &s)
+	idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, &s)
 
 	assertions.Equal([]string{"doc-best", "doc-ok"}, testsuite.ResolveDocumentIndexes(&s, idxs),
 		"must-match minus must-not, ranked with should boost first")
@@ -274,7 +274,7 @@ func TestFieldScopedKeyword(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.Shoulds.FieldKeyword(fieldTitle, []byte("alerta"), 1.0, 0)
 
-	idxs, _ := testsuite.RunQuery(q, &s)
+	idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, &s)
 
 	assertions.Equal([]string{"doc-title"}, testsuite.ResolveDocumentIndexes(&s, idxs),
 		"field-scoped keyword must ignore matches in other fields")
@@ -296,13 +296,13 @@ func TestBoostAffectsScore(t *testing.T) {
 	s1 := build()
 	q1 := &query.SimpleQuery{}
 	q1.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-	_, ctx1 := testsuite.RunQuery(q1, s1)
+	_, ctx1 := testsuite.RunQuery([]*query.SimpleQuery{q1}, s1)
 	base := ctx1.Scoring.Get(0, 0)
 
 	s2 := build()
 	q2 := &query.SimpleQuery{}
 	q2.Shoulds.Keyword([]byte("contrato"), 2.0, 0)
-	_, ctx2 := testsuite.RunQuery(q2, s2)
+	_, ctx2 := testsuite.RunQuery([]*query.SimpleQuery{q2}, s2)
 	boosted := ctx2.Scoring.Get(0, 0)
 
 	assertions.Greater(base, float32(0.0))
@@ -321,7 +321,7 @@ func TestEmptyQuery(t *testing.T) {
 
 	// No shoulds, no musts: filtering must short-circuit, no docs returned.
 	q := &query.SimpleQuery{}
-	idxs, ctx := testsuite.RunQuery(q, &s)
+	idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, &s)
 
 	assertions.Empty(idxs)
 	assertions.Zero(ctx.Bitmap.GetCardinality())
@@ -396,7 +396,7 @@ func TestShouldMultiTermAdditive(t *testing.T) {
 	q.Shoulds.Keyword([]byte("alpha"), 1.0, 0)
 	q.Shoulds.Keyword([]byte("beta"), 1.0, 0)
 
-	scores, ctx := testsuite.RunQuery(q, s)
+	scores, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 
 	assertions.Equal("doc-both", s.DocumentsIds[scores[0].Index].Value.UnsafeString(), "two-term match must rank first")
 	assertions.Greater(scoreByID(s, ctx, "doc-both"), scoreByID(s, ctx, "doc-alpha"),
@@ -416,12 +416,12 @@ func TestShouldDuplicateTerm(t *testing.T) {
 
 	q1 := &query.SimpleQuery{}
 	q1.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-	scores1, _ := testsuite.RunQuery(q1, docs())
+	scores1, _ := testsuite.RunQuery([]*query.SimpleQuery{q1}, docs())
 
 	q2 := &query.SimpleQuery{}
 	q2.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 	q2.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-	scores2, _ := testsuite.RunQuery(q2, docs())
+	scores2, _ := testsuite.RunQuery([]*query.SimpleQuery{q2}, docs())
 
 	assertions.Len(scores1, 1)
 	assertions.Len(scores2, 1)
@@ -443,7 +443,7 @@ func TestShouldTermInAllDocs(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 
-	scores, _ := testsuite.RunQuery(q, s)
+	scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 
 	assertions.Len(scores, 3, "every doc must match")
 	for _, score := range scores {
@@ -465,7 +465,7 @@ func TestShouldRankingFullOrder(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 
-	scores, ctx := testsuite.RunQuery(q, s)
+	scores, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 
 	assertions.Equal([]string{"tf4", "tf3", "tf2", "tf1"}, testsuite.ResolveDocumentIndexes(s, scores))
 	assertSortedDescByScore(assertions, ctx, scores)
@@ -490,7 +490,7 @@ func TestKeywordSpansFields(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.Shoulds.Keyword([]byte("alerta"), 1.0, 0)
 
-	idxs, _ := testsuite.RunQuery(q, s)
+	idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	got := testsuite.ResolveDocumentIndexes(s, idxs)
 	slices.Sort(got)
 
@@ -520,7 +520,7 @@ func TestMustThreeWayIntersection(t *testing.T) {
 	q.Musts.Keyword([]byte("b"), 1.0, 0)
 	q.Musts.Keyword([]byte("c"), 1.0, 0)
 
-	idxs, _ := testsuite.RunQuery(q, s)
+	idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	assertions.Equal([]string{"doc-all"}, testsuite.ResolveDocumentIndexes(s, idxs))
 }
 
@@ -537,7 +537,7 @@ func TestMustNoMatchEmpty(t *testing.T) {
 	q.Musts.Keyword([]byte("contrato"), 1.0, 0)
 	q.Musts.Keyword([]byte("inexistente"), 1.0, 0)
 
-	idxs, ctx := testsuite.RunQuery(q, s)
+	idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	assertions.Empty(idxs)
 	assertions.Zero(ctx.Bitmap.GetCardinality())
 }
@@ -554,7 +554,7 @@ func TestMustAllMatch(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.Musts.Keyword([]byte("contrato"), 1.0, 0)
 
-	idxs, ctx := testsuite.RunQuery(q, s)
+	idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	assertions.Len(idxs, 2)
 	assertions.Equal(uint64(2), ctx.Bitmap.GetCardinality())
 }
@@ -574,7 +574,7 @@ func TestMustPlusShouldRanking(t *testing.T) {
 	q.Musts.Keyword([]byte("contrato"), 1.0, 0)
 	q.Shoulds.Keyword([]byte("bogota"), 1.0, 0)
 
-	idxs, _ := testsuite.RunQuery(q, s)
+	idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	assertions.Equal([]string{"doc-boosted", "doc-plain"}, testsuite.ResolveDocumentIndexes(s, idxs),
 		"should clause must lift the doc that carries it")
 }
@@ -598,7 +598,7 @@ func TestMustNotRemovesAll(t *testing.T) {
 	q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 	q.MustNots.Keyword([]byte("vetado"), 1.0, 0)
 
-	idxs, ctx := testsuite.RunQuery(q, s)
+	idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	assertions.Empty(idxs)
 	assertions.Zero(ctx.Bitmap.GetCardinality())
 }
@@ -616,7 +616,7 @@ func TestMustNotAbsentIsNoop(t *testing.T) {
 	q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 	q.MustNots.Keyword([]byte("jamas"), 1.0, 0)
 
-	idxs, _ := testsuite.RunQuery(q, s)
+	idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	got := testsuite.ResolveDocumentIndexes(s, idxs)
 	slices.Sort(got)
 	assertions.Equal([]string{"doc-a", "doc-b"}, got, "absent exclusion must keep every match")
@@ -639,7 +639,7 @@ func TestMustNotMultiple(t *testing.T) {
 	q.MustNots.Keyword([]byte("vetadoX"), 1.0, 0)
 	q.MustNots.Keyword([]byte("vetadoY"), 1.0, 0)
 
-	idxs, ctx := testsuite.RunQuery(q, s)
+	idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	assertions.Equal([]string{"doc-keep"}, testsuite.ResolveDocumentIndexes(s, idxs))
 	x, _ := testsuite.IndexOfDocument(s, "doc-x")
 	y, _ := testsuite.IndexOfDocument(s, "doc-y")
@@ -664,13 +664,13 @@ func TestMustNotIsPureFilter(t *testing.T) {
 	base := &query.SimpleQuery{}
 	base.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 	sBase := build()
-	_, ctxBase := testsuite.RunQuery(base, sBase)
+	_, ctxBase := testsuite.RunQuery([]*query.SimpleQuery{base}, sBase)
 
 	filtered := &query.SimpleQuery{}
 	filtered.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 	filtered.MustNots.Keyword([]byte("vetado"), 1.0, 0)
 	sFil := build()
-	_, ctxFil := testsuite.RunQuery(filtered, sFil)
+	_, ctxFil := testsuite.RunQuery([]*query.SimpleQuery{filtered}, sFil)
 
 	assertions.InDelta(scoreByID(sBase, ctxBase, "doc-a"), scoreByID(sFil, ctxFil, "doc-a"), 1e-9,
 		"excluding an unrelated doc must not change a survivor's score")
@@ -699,7 +699,7 @@ func TestFieldKeywordScoping(t *testing.T) {
 		s := build()
 		q := &query.SimpleQuery{}
 		q.Shoulds.FieldKeyword(fieldTitle, []byte("alerta"), 1.0, 0)
-		idxs, ctx := testsuite.RunQuery(q, s)
+		idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-title-hit"}, testsuite.ResolveDocumentIndexes(s, idxs))
 		assertions.Equal(uint64(1), ctx.Bitmap.GetCardinality())
 	})
@@ -709,7 +709,7 @@ func TestFieldKeywordScoping(t *testing.T) {
 		s := build()
 		q := &query.SimpleQuery{}
 		q.Shoulds.FieldKeyword(uint64(9999), []byte("alerta"), 1.0, 0)
-		idxs, ctx := testsuite.RunQuery(q, s)
+		idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Empty(idxs)
 		assertions.Zero(ctx.Bitmap.GetCardinality())
 	})
@@ -720,12 +720,12 @@ func TestFieldKeywordScoping(t *testing.T) {
 		scoped := &query.SimpleQuery{}
 		scoped.Shoulds.FieldKeyword(fieldBody, []byte("alerta"), 1.0, 0)
 		sScoped := build()
-		idxScoped, _ := testsuite.RunQuery(scoped, sScoped)
+		idxScoped, _ := testsuite.RunQuery([]*query.SimpleQuery{scoped}, sScoped)
 
 		unscoped := &query.SimpleQuery{}
 		unscoped.Shoulds.Keyword([]byte("alerta"), 1.0, 0)
 		sUn := build()
-		idxUn, _ := testsuite.RunQuery(unscoped, sUn)
+		idxUn, _ := testsuite.RunQuery([]*query.SimpleQuery{unscoped}, sUn)
 
 		assertions.Equal([]string{"doc-body-hit"}, testsuite.ResolveDocumentIndexes(sScoped, idxScoped))
 		assertions.Len(idxUn, 2, "unscoped must match both fields")
@@ -745,7 +745,7 @@ func TestBoostScalesLinearly(t *testing.T) {
 
 	baseQ := &query.SimpleQuery{}
 	baseQ.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-	_, baseCtx := testsuite.RunQuery(baseQ, build())
+	_, baseCtx := testsuite.RunQuery([]*query.SimpleQuery{baseQ}, build())
 	base := baseCtx.Scoring.Get(0, 0)
 
 	cases := []struct {
@@ -762,7 +762,7 @@ func TestBoostScalesLinearly(t *testing.T) {
 			assertions := assert.New(t)
 			q := &query.SimpleQuery{}
 			q.Shoulds.Keyword([]byte("contrato"), tc.boost, 0)
-			_, ctx := testsuite.RunQuery(q, build())
+			_, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, build())
 			assertions.Greater(base, float32(0.0))
 			assertions.InDelta(tc.want, ctx.Scoring.Get(0, 0), 1e-9)
 		})
@@ -783,7 +783,7 @@ func TestBoostFlipsRanking(t *testing.T) {
 	q.Shoulds.Keyword([]byte("alpha"), 1.0, 0)
 	q.Shoulds.Keyword([]byte("beta"), 5.0, 0)
 
-	idxs, _ := testsuite.RunQuery(q, s)
+	idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	assertions.Equal([]string{"doc-beta", "doc-alpha"}, testsuite.ResolveDocumentIndexes(s, idxs),
 		"the heavily boosted term must win the top slot")
 }
@@ -806,11 +806,11 @@ func TestDeterministicOrdering(t *testing.T) {
 
 	q1 := &query.SimpleQuery{}
 	q1.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-	idxs1, _ := testsuite.RunQuery(q1, build())
+	idxs1, _ := testsuite.RunQuery([]*query.SimpleQuery{q1}, build())
 
 	q2 := &query.SimpleQuery{}
 	q2.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-	idxs2, _ := testsuite.RunQuery(q2, build())
+	idxs2, _ := testsuite.RunQuery([]*query.SimpleQuery{q2}, build())
 
 	assertions.Equal(idxs1, idxs2, "ranking must be deterministic")
 }
@@ -829,7 +829,7 @@ func TestResultsConsistentWithBitmap(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 
-	scores, ctx := testsuite.RunQuery(q, s)
+	scores, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 
 	assertions.Equal(uint64(len(scores)), ctx.Bitmap.GetCardinality(),
 		"every bitmap member must be returned and vice versa")
@@ -855,7 +855,7 @@ func TestScoresZeroForNonMatched(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 
-	idxs, ctx := testsuite.RunQuery(q, s)
+	idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	assertions.Equal([]string{"doc-match"}, testsuite.ResolveDocumentIndexes(s, idxs))
 
 	for _, id := range []string{"doc-miss1", "doc-miss2"} {
@@ -874,7 +874,7 @@ func TestEmptyStorageNoPanic(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 
-	idxs, ctx := testsuite.RunQuery(q, s)
+	idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	assertions.Empty(idxs)
 	assertions.Zero(ctx.Bitmap.GetCardinality())
 }
@@ -890,7 +890,7 @@ func TestMustNotOnlyIsEmpty(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.MustNots.Keyword([]byte("contrato"), 1.0, 0)
 
-	idxs, ctx := testsuite.RunQuery(q, s)
+	idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	assertions.Empty(idxs)
 	assertions.Zero(ctx.Bitmap.GetCardinality())
 }
@@ -954,7 +954,7 @@ func TestPropertyResultsSortedByScore(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 
-	scores, ctx := testsuite.RunQuery(q, s)
+	scores, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 
 	assertions.NotEmpty(scores)
 	assertSortedDescByScore(assertions, ctx, scores)
@@ -996,7 +996,7 @@ func TestPropertyMustNotPureFilter(t *testing.T) {
 	q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 	q.MustNots.Keyword([]byte("vetado"), 1.0, 0)
 
-	idxs, _ := testsuite.RunQuery(q, s)
+	idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	got := testsuite.ResolveDocumentIndexes(s, idxs)
 
 	slices.Sort(got)
@@ -1046,7 +1046,7 @@ func TestMultiFieldScoring(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("alerta"), 1.0, 0)
 
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		got := testsuite.ResolveDocumentIndexes(s, idxs)
 		slices.Sort(got)
 		assertions.Equal([]string{"doc-body", "doc-notes", "doc-title"}, got,
@@ -1071,7 +1071,7 @@ func TestMultiFieldScoring(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Shoulds.FieldKeyword(fieldNotes, []byte("alerta"), 1.0, 0)
 
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-notes"}, testsuite.ResolveDocumentIndexes(s, idxs),
 			"scoping to notes must skip the same term in the title field")
 	})
@@ -1093,7 +1093,7 @@ func TestMultiFieldScoring(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Shoulds.FieldKeyword(fieldBody, []byte("contrato"), 1.0, 0)
 
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-short", "doc-long"}, testsuite.ResolveDocumentIndexes(s, idxs),
 			"per-field length normalization must favour the shorter body")
 	})
@@ -1110,7 +1110,7 @@ func TestMultiFieldScoring(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("anexo"), 1.0, 0)
 
-		scores, _ := testsuite.RunQuery(q, s)
+		scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-a"}, testsuite.ResolveDocumentIndexes(s, scores))
 		assertions.NotZero(scores[0].Value)
 	})
@@ -1125,7 +1125,7 @@ func TestMultiFieldScoring(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("clave"), 1.0, 0)
 
-		scores, _ := testsuite.RunQuery(q, s)
+		scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Len(scores, 2)
 		for _, score := range scores {
 			assertions.NotZero(score.Value)
@@ -1148,7 +1148,7 @@ func TestBoostEdgeCases(t *testing.T) {
 		assertions := assert.New(t)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("contrato"), float32(0.0), 0)
-		_, ctx := testsuite.RunQuery(q, single())
+		_, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, single())
 		// The clause matched but its contribution is scaled to zero.
 		assertions.InDelta(float32(0.0), ctx.Scoring.Get(0, 0), 1e-12, "a zero boost must add no score")
 	})
@@ -1158,11 +1158,11 @@ func TestBoostEdgeCases(t *testing.T) {
 
 		baseQ := &query.SimpleQuery{}
 		baseQ.Musts.Keyword([]byte("contrato"), 1.0, 0)
-		_, baseCtx := testsuite.RunQuery(baseQ, single())
+		_, baseCtx := testsuite.RunQuery([]*query.SimpleQuery{baseQ}, single())
 
 		boostQ := &query.SimpleQuery{}
 		boostQ.Musts.Keyword([]byte("contrato"), 4.0, 0)
-		_, boostCtx := testsuite.RunQuery(boostQ, single())
+		_, boostCtx := testsuite.RunQuery([]*query.SimpleQuery{boostQ}, single())
 
 		assertions.Greater(baseCtx.Scoring.Get(0, 0), float32(0.0))
 		assertions.InDelta(4.0*baseCtx.Scoring.Get(0, 0), boostCtx.Scoring.Get(0, 0), 1e-9,
@@ -1178,11 +1178,11 @@ func TestBoostEdgeCases(t *testing.T) {
 		}
 		baseQ := &query.SimpleQuery{}
 		baseQ.Shoulds.FieldKeyword(fieldTitle, []byte("alerta"), 1.0, 0)
-		_, baseCtx := testsuite.RunQuery(baseQ, build())
+		_, baseCtx := testsuite.RunQuery([]*query.SimpleQuery{baseQ}, build())
 
 		boostQ := &query.SimpleQuery{}
 		boostQ.Shoulds.FieldKeyword(fieldTitle, []byte("alerta"), 2.5, 0)
-		_, boostCtx := testsuite.RunQuery(boostQ, build())
+		_, boostCtx := testsuite.RunQuery([]*query.SimpleQuery{boostQ}, build())
 
 		assertions.InDelta(2.5*baseCtx.Scoring.Get(0, 0), boostCtx.Scoring.Get(0, 0), 1e-9)
 	})
@@ -1198,11 +1198,11 @@ func TestBoostEdgeCases(t *testing.T) {
 		}
 		low := &query.SimpleQuery{}
 		low.Shoulds.Keyword([]byte("contrato"), 0.1, 0)
-		scoresLow, _ := testsuite.RunQuery(low, build())
+		scoresLow, _ := testsuite.RunQuery([]*query.SimpleQuery{low}, build())
 
 		high := &query.SimpleQuery{}
 		high.Shoulds.Keyword([]byte("contrato"), 9.0, 0)
-		scoresHi, _ := testsuite.RunQuery(high, build())
+		scoresHi, _ := testsuite.RunQuery([]*query.SimpleQuery{high}, build())
 
 		assertions.Equal(resolvedIDSet(build(), scoresLow), resolvedIDSet(build(), scoresHi),
 			"boost only affects ranking, never membership")
@@ -1212,7 +1212,7 @@ func TestBoostEdgeCases(t *testing.T) {
 		assertions := assert.New(t)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("contrato"), 1e9, 0)
-		_, ctx := testsuite.RunQuery(q, single())
+		_, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, single())
 		assertions.Greater(ctx.Scoring.Get(0, 0), float32(0.0))
 	})
 
@@ -1229,13 +1229,13 @@ func TestBoostEdgeCases(t *testing.T) {
 		q1.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 		q1.MustNots.Keyword([]byte("vetado"), 1.0, 0)
 		s1 := build()
-		_, ctx1 := testsuite.RunQuery(q1, s1)
+		_, ctx1 := testsuite.RunQuery([]*query.SimpleQuery{q1}, s1)
 
 		q2 := &query.SimpleQuery{}
 		q2.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 		q2.MustNots.Keyword([]byte("vetado"), 50.0, 0)
 		s2 := build()
-		_, ctx2 := testsuite.RunQuery(q2, s2)
+		_, ctx2 := testsuite.RunQuery([]*query.SimpleQuery{q2}, s2)
 
 		assertions.InDelta(scoreByID(s1, ctx1, "doc-keep"), scoreByID(s2, ctx2, "doc-keep"), 1e-12,
 			"the boost attached to an exclusion clause must be ignored")
@@ -1256,7 +1256,7 @@ func TestClauseContradictions(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Musts.Keyword([]byte("contrato"), 1.0, 0)
 		q.MustNots.Keyword([]byte("contrato"), 1.0, 0)
-		idxs, ctx := testsuite.RunQuery(q, s)
+		idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Empty(idxs)
 		assertions.Zero(ctx.Bitmap.GetCardinality())
 	})
@@ -1269,7 +1269,7 @@ func TestClauseContradictions(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 		q.MustNots.Keyword([]byte("contrato"), 1.0, 0)
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Empty(idxs)
 	})
 
@@ -1282,12 +1282,12 @@ func TestClauseContradictions(t *testing.T) {
 		}
 		mustOnly := &query.SimpleQuery{}
 		mustOnly.Musts.Keyword([]byte("contrato"), 1.0, 0)
-		_, ctxMust := testsuite.RunQuery(mustOnly, build())
+		_, ctxMust := testsuite.RunQuery([]*query.SimpleQuery{mustOnly}, build())
 
 		both := &query.SimpleQuery{}
 		both.Musts.Keyword([]byte("contrato"), 1.0, 0)
 		both.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-		idxBoth, ctxBoth := testsuite.RunQuery(both, build())
+		idxBoth, ctxBoth := testsuite.RunQuery([]*query.SimpleQuery{both}, build())
 
 		assertions.Len(idxBoth, 1)
 		assertions.GreaterOrEqual(ctxBoth.Scoring.Get(0, 0), ctxMust.Scoring.Get(0, 0),
@@ -1304,7 +1304,7 @@ func TestClauseContradictions(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Musts.Keyword([]byte("contrato"), 1.0, 0)
 		q.MustNots.Keyword([]byte("vetado"), 1.0, 0)
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-keep"}, testsuite.ResolveDocumentIndexes(s, idxs))
 	})
 
@@ -1319,7 +1319,7 @@ func TestClauseContradictions(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Musts.Keyword([]byte("contrato"), 1.0, 0)
 		q.MustNots.Keyword([]byte("vetado"), 1.0, 0)
-		idxs, ctx := testsuite.RunQuery(q, s)
+		idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Empty(idxs)
 		assertions.Zero(ctx.Bitmap.GetCardinality())
 	})
@@ -1348,7 +1348,7 @@ func TestClauseCombinationsExtended(t *testing.T) {
 		q.Shoulds.Keyword([]byte("bogota"), 1.0, 0)
 		q.MustNots.Keyword([]byte("anulado"), 1.0, 0)
 
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-best", "doc-ok"}, testsuite.ResolveDocumentIndexes(s, idxs))
 	})
 
@@ -1362,12 +1362,12 @@ func TestClauseCombinationsExtended(t *testing.T) {
 		}
 		plain := &query.SimpleQuery{}
 		plain.Musts.Keyword([]byte("contrato"), 1.0, 0)
-		idxPlain, _ := testsuite.RunQuery(plain, build())
+		idxPlain, _ := testsuite.RunQuery([]*query.SimpleQuery{plain}, build())
 
 		withGhost := &query.SimpleQuery{}
 		withGhost.Musts.Keyword([]byte("contrato"), 1.0, 0)
 		withGhost.Shoulds.Keyword([]byte("inexistente"), 5.0, 0)
-		idxGhost, _ := testsuite.RunQuery(withGhost, build())
+		idxGhost, _ := testsuite.RunQuery([]*query.SimpleQuery{withGhost}, build())
 
 		assertions.Equal(testsuite.ResolveDocumentIndexes(build(), idxPlain), testsuite.ResolveDocumentIndexes(build(), idxGhost),
 			"a should clause matching nothing must not perturb ranking")
@@ -1385,7 +1385,7 @@ func TestClauseCombinationsExtended(t *testing.T) {
 		q.Musts.Keyword([]byte("a"), 1.0, 0)
 		q.Musts.Keyword([]byte("b"), 1.0, 0)
 		q.Shoulds.Keyword([]byte("plus"), 1.0, 0)
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-boosted", "doc-plain"}, testsuite.ResolveDocumentIndexes(s, idxs))
 	})
 
@@ -1400,7 +1400,7 @@ func TestClauseCombinationsExtended(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Musts.Keyword([]byte("contrato"), 1.0, 0)
 		q.Shoulds.Keyword([]byte("destacado"), 1.0, 0)
-		scores, _ := testsuite.RunQuery(q, s)
+		scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal("doc-y", s.DocumentsIds[scores[0].Index].Value.UnsafeString(),
 			"the only must-match carrying the should term must rank first")
 		assertions.Len(scores, 3)
@@ -1422,7 +1422,7 @@ func TestClauseCombinationsExtended(t *testing.T) {
 		q.Shoulds.Keyword([]byte("bogota"), 100.0, 0)
 		q.MustNots.Keyword([]byte("anulado"), 1.0, 0)
 
-		idxs, ctx := testsuite.RunQuery(q, s)
+		idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-b", "doc-c"}, testsuite.ResolveDocumentIndexes(s, idxs))
 		a, _ := testsuite.IndexOfDocument(s, "doc-a")
 		assertions.False(ctx.Bitmap.Contains(a), "exclusion must hold even against a huge boost")
@@ -1452,7 +1452,7 @@ func TestFieldKeywordVariants(t *testing.T) {
 		s := build()
 		q := &query.SimpleQuery{}
 		q.Musts.FieldKeyword(fieldTitle, []byte("alerta"), 1.0, 0)
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-title-hit"}, testsuite.ResolveDocumentIndexes(s, idxs))
 	})
 
@@ -1474,7 +1474,7 @@ func TestFieldKeywordVariants(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("relleno"), 1.0, 0)
 		q.MustNots.FieldKeyword(fieldTitle, []byte("alerta"), 1.0, 0)
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-keep"}, testsuite.ResolveDocumentIndexes(s, idxs),
 			"a field-scoped exclusion must not fire on the term in another field")
 	})
@@ -1494,7 +1494,7 @@ func TestFieldKeywordVariants(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Musts.FieldKeyword(fieldTitle, []byte("alpha"), 1.0, 0)
 		q.Musts.FieldKeyword(fieldBody, []byte("beta"), 1.0, 0)
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-both"}, testsuite.ResolveDocumentIndexes(s, idxs),
 			"only the doc with the right term in the right field survives")
 	})
@@ -1505,7 +1505,7 @@ func TestFieldKeywordVariants(t *testing.T) {
 		q := &query.SimpleQuery{}
 		// alerta exists, but never in the notes field.
 		q.Shoulds.FieldKeyword(fieldNotes, []byte("alerta"), 1.0, 0)
-		idxs, ctx := testsuite.RunQuery(q, s)
+		idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Empty(idxs)
 		assertions.Zero(ctx.Bitmap.GetCardinality())
 	})
@@ -1516,7 +1516,7 @@ func TestFieldKeywordVariants(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Shoulds.FieldKeyword(fieldTitle, []byte("alerta"), 1.0, 0) // hits doc-title-hit
 		q.Shoulds.Keyword([]byte("relleno"), 1.0, 0)                 // hits doc-title-hit body
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		got := resolvedIDSet(s, idxs)
 		assertions.True(got["doc-title-hit"], "doc matched by both should clauses must be present")
 	})
@@ -1526,7 +1526,7 @@ func TestFieldKeywordVariants(t *testing.T) {
 		s := build()
 		q := &query.SimpleQuery{}
 		q.Shoulds.FieldKeyword(fieldBody, []byte("inexistente"), 1.0, 0)
-		idxs, ctx := testsuite.RunQuery(q, s)
+		idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Empty(idxs)
 		assertions.Zero(ctx.Bitmap.GetCardinality())
 	})
@@ -1545,7 +1545,7 @@ func TestRankingSubtleties(t *testing.T) {
 		)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-		scores, _ := testsuite.RunQuery(q, s)
+		scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Len(scores, 2)
 		assertions.InDelta(scores[0].Value, scores[1].Value, 1e-12,
 			"identical docs must score identically")
@@ -1559,7 +1559,7 @@ func TestRankingSubtleties(t *testing.T) {
 		)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-dense", "doc-sparse"}, testsuite.ResolveDocumentIndexes(s, idxs))
 	})
 
@@ -1573,7 +1573,7 @@ func TestRankingSubtleties(t *testing.T) {
 		)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-		scores, ctx := testsuite.RunQuery(q, s)
+		scores, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertSortedDescByScore(assertions, ctx, scores)
 		assertions.Equal("doc-hi", s.DocumentsIds[scores[0].Index].Value.UnsafeString())
 	})
@@ -1586,7 +1586,7 @@ func TestRankingSubtleties(t *testing.T) {
 		)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-		scores, _ := testsuite.RunQuery(q, s)
+		scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-huge", "doc-one"}, testsuite.ResolveDocumentIndexes(s, scores))
 		for _, score := range scores {
 			assertions.NotZero(score.Value, "saturated tf must keep the score greater than zero")
@@ -1606,7 +1606,7 @@ func TestRankingSubtleties(t *testing.T) {
 		s := buildStorage(docs...)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-		idxs, ctx := testsuite.RunQuery(q, s)
+		idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-hit"}, testsuite.ResolveDocumentIndexes(s, idxs))
 		assertions.Equal(uint64(1), ctx.Bitmap.GetCardinality())
 	})
@@ -1624,7 +1624,7 @@ func TestCorpusLevelIDF(t *testing.T) {
 		)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-		idxs, ctx := testsuite.RunQuery(q, s)
+		idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Len(idxs, 1)
 		assertions.Greater(ctx.Scoring.Get(0, 0), float32(0.0), "smoothed idf must stay positive even at N==n==1")
 	})
@@ -1644,7 +1644,7 @@ func TestCorpusLevelIDF(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("comun"), 1.0, 0)
 		q.Shoulds.Keyword([]byte("raro"), 1.0, 0)
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal("doc-rare", s.DocumentsIds[idxs[0].Index].Value.UnsafeString(),
 			"the doc carrying the rare term must rank first")
 	})
@@ -1657,10 +1657,10 @@ func TestCorpusLevelIDF(t *testing.T) {
 				testsuite.MakeDoc("doc-b", testsuite.MakeField(fieldBody, 10, testsuite.MakeToken("contrato", 3))),
 			}
 		}
-		q := func() *query.SimpleQuery {
+		q := func() []*query.SimpleQuery {
 			x := &query.SimpleQuery{}
 			x.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-			return x
+			return []*query.SimpleQuery{x}
 		}
 
 		small := buildStorage(core()...)
@@ -1689,7 +1689,7 @@ func TestCorpusLevelIDF(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("alpha"), 1.0, 0)
 		q.Shoulds.Keyword([]byte("beta"), 1.0, 0)
-		_, ctx := testsuite.RunQuery(q, s)
+		_, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.InDelta(scoreByID(s, ctx, "doc-alpha"), scoreByID(s, ctx, "doc-beta"), 1e-12,
 			"equal frequency, tf and length must produce equal scores")
 	})
@@ -1707,7 +1707,7 @@ func TestDegenerateInputs(t *testing.T) {
 		)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte(""), 1.0, 0)
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Empty(idxs, "an empty term is not a stored token")
 	})
 
@@ -1718,7 +1718,7 @@ func TestDegenerateInputs(t *testing.T) {
 		)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("jamas"), 1.0, 0)
-		idxs, ctx := testsuite.RunQuery(q, s)
+		idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Empty(idxs)
 		assertions.Zero(ctx.Bitmap.GetCardinality())
 	})
@@ -1732,7 +1732,7 @@ func TestDegenerateInputs(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Musts.Keyword([]byte("contrato"), 1.0, 0)
 		q.Musts.Keyword([]byte("contrato"), 1.0, 0)
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-a"}, testsuite.ResolveDocumentIndexes(s, idxs),
 			"a doubled must term must behave like the single term")
 	})
@@ -1745,7 +1745,7 @@ func TestDegenerateInputs(t *testing.T) {
 		)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-		idxs, ctx := testsuite.RunQuery(q, s)
+		idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Len(idxs, 1)
 		assertions.Greater(ctx.Scoring.Get(0, 0), float32(0.0))
 	})
@@ -1758,7 +1758,7 @@ func TestDegenerateInputs(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.MustNots.Keyword([]byte("uno"), 1.0, 0)
 		q.MustNots.Keyword([]byte("dos"), 1.0, 0)
-		idxs, ctx := testsuite.RunQuery(q, s)
+		idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Empty(idxs)
 		assertions.Zero(ctx.Bitmap.GetCardinality())
 	})
@@ -1777,7 +1777,7 @@ func TestUnicodeTokens(t *testing.T) {
 		)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("contratación"), 1.0, 0)
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-acc"}, testsuite.ResolveDocumentIndexes(s, idxs),
 			"the accented term must not collide with its unaccented form")
 	})
@@ -1790,7 +1790,7 @@ func TestUnicodeTokens(t *testing.T) {
 		)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("niño"), 1.0, 0)
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-enye"}, testsuite.ResolveDocumentIndexes(s, idxs))
 	})
 
@@ -1802,7 +1802,7 @@ func TestUnicodeTokens(t *testing.T) {
 		)
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("Contrato"), 1.0, 0)
-		idxs, _ := testsuite.RunQuery(q, s)
+		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"doc-upper"}, testsuite.ResolveDocumentIndexes(s, idxs),
 			"raw byte tokens are not folded, so case must separate them")
 	})
@@ -1850,12 +1850,12 @@ func TestStructuralInvariantsExtended(t *testing.T) {
 		q1 := &query.SimpleQuery{}
 		q1.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 		s1 := corpus()
-		idx1, ctx1 := testsuite.RunQuery(q1, s1)
+		idx1, ctx1 := testsuite.RunQuery([]*query.SimpleQuery{q1}, s1)
 
 		q2 := &query.SimpleQuery{}
 		q2.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 		s2 := corpus()
-		idx2, ctx2 := testsuite.RunQuery(q2, s2)
+		idx2, ctx2 := testsuite.RunQuery([]*query.SimpleQuery{q2}, s2)
 
 		assertions.Equal(idx1, idx2)
 		for _, id := range []string{"d1", "d2", "d3"} {
@@ -1878,12 +1878,12 @@ func TestStructuralInvariantsExtended(t *testing.T) {
 				testsuite.MakeToken("alpha", 1), testsuite.MakeToken("beta", 1))),
 			testsuite.MakeDoc("doc-b", testsuite.MakeField(fieldBody, 4, testsuite.MakeToken("alpha", 1))),
 		)
-		idxAB, ctxAB := testsuite.RunQuery(ab, sAB)
+		idxAB, ctxAB := testsuite.RunQuery([]*query.SimpleQuery{ab}, sAB)
 
 		ba := &query.SimpleQuery{}
 		ba.Shoulds.Keyword([]byte("beta"), 1.0, 0)
 		ba.Shoulds.Keyword([]byte("alpha"), 1.0, 0)
-		idxBA, ctxBA := testsuite.RunQuery(ba, s)
+		idxBA, ctxBA := testsuite.RunQuery([]*query.SimpleQuery{ba}, s)
 
 		assertions.Equal(testsuite.ResolveDocumentIndexes(sAB, idxAB), testsuite.ResolveDocumentIndexes(s, idxBA))
 		assertions.InDelta(scoreByID(sAB, ctxAB, "doc-a"), scoreByID(s, ctxBA, "doc-a"), 1e-12)
@@ -1901,10 +1901,10 @@ func TestStructuralInvariantsExtended(t *testing.T) {
 			testsuite.MakeDoc("doc-b", testsuite.MakeField(fieldBody, 10, testsuite.MakeToken("contrato", 2))),
 			testsuite.MakeDoc("doc-a", testsuite.MakeField(fieldBody, 10, testsuite.MakeToken("contrato", 1))),
 		)
-		mk := func() *query.SimpleQuery {
+		mk := func() []*query.SimpleQuery {
 			q := &query.SimpleQuery{}
 			q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-			return q
+			return []*query.SimpleQuery{q}
 		}
 		idxF, ctxF := testsuite.RunQuery(mk(), forward)
 		idxR, ctxR := testsuite.RunQuery(mk(), reverse)
@@ -1928,7 +1928,7 @@ func TestStructuralInvariantsExtended(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Musts.Keyword([]byte("a"), 1.0, 0)
 		q.Musts.Keyword([]byte("b"), 1.0, 0)
-		idxs, ctx := testsuite.RunQuery(q, s)
+		idxs, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal(uint64(len(idxs)), ctx.Bitmap.GetCardinality())
 	})
 
@@ -1943,7 +1943,7 @@ func TestStructuralInvariantsExtended(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Musts.Keyword([]byte("contrato"), 1.0, 0)
 		q.MustNots.Keyword([]byte("vetado"), 1.0, 0)
-		_, ctx := testsuite.RunQuery(q, s)
+		_, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		for _, id := range []string{"doc-drop", "doc-miss"} {
 			idx, _ := testsuite.IndexOfDocument(s, id)
 			assertions.False(ctx.Bitmap.Contains(idx))
@@ -1956,7 +1956,7 @@ func TestStructuralInvariantsExtended(t *testing.T) {
 		s := corpus()
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("contrato"), 3.7, 0)
-		scores, ctx := testsuite.RunQuery(q, s)
+		scores, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		seen := map[uint32]bool{}
 		for _, score := range scores {
 			assertions.False(seen[score.Index], "duplicate index %d", score)
@@ -1991,11 +1991,11 @@ func TestPropertyInvariantsExtended(t *testing.T) {
 		mustQ := &query.SimpleQuery{}
 		mustQ.Musts.Keyword([]byte("alpha"), 1.0, 0)
 		mustQ.Musts.Keyword([]byte("beta"), 1.0, 0)
-		idxMust, _ := testsuite.RunQuery(mustQ, s)
+		idxMust, _ := testsuite.RunQuery([]*query.SimpleQuery{mustQ}, s)
 
 		shouldQ := &query.SimpleQuery{}
 		shouldQ.Shoulds.Keyword([]byte("alpha"), 1.0, 0)
-		idxShould, _ := testsuite.RunQuery(shouldQ, s)
+		idxShould, _ := testsuite.RunQuery([]*query.SimpleQuery{shouldQ}, s)
 
 		shouldSet := resolvedIDSet(s, idxShould)
 		for id := range resolvedIDSet(s, idxMust) {
@@ -2021,12 +2021,12 @@ func TestPropertyInvariantsExtended(t *testing.T) {
 
 		base := &query.SimpleQuery{}
 		base.Shoulds.Keyword([]byte("alpha"), 1.0, 0)
-		idxBase, _ := testsuite.RunQuery(base, s)
+		idxBase, _ := testsuite.RunQuery([]*query.SimpleQuery{base}, s)
 
 		filtered := &query.SimpleQuery{}
 		filtered.Shoulds.Keyword([]byte("alpha"), 1.0, 0)
 		filtered.MustNots.Keyword([]byte("beta"), 1.0, 0)
-		idxFiltered, _ := testsuite.RunQuery(filtered, s)
+		idxFiltered, _ := testsuite.RunQuery([]*query.SimpleQuery{filtered}, s)
 
 		assertions.LessOrEqual(len(idxFiltered), len(idxBase),
 			"an exclusion clause can only shrink or preserve the set")
@@ -2052,12 +2052,12 @@ func TestPropertyInvariantsExtended(t *testing.T) {
 		low := &query.SimpleQuery{}
 		low.Shoulds.Keyword([]byte("contrato"), 0.3, 0)
 		sLow := mk()
-		idxLow, _ := testsuite.RunQuery(low, sLow)
+		idxLow, _ := testsuite.RunQuery([]*query.SimpleQuery{low}, sLow)
 
 		high := &query.SimpleQuery{}
 		high.Shoulds.Keyword([]byte("contrato"), 12.0, 0)
 		sHigh := mk()
-		idxHigh, _ := testsuite.RunQuery(high, sHigh)
+		idxHigh, _ := testsuite.RunQuery([]*query.SimpleQuery{high}, sHigh)
 
 		assertions.Equal(resolvedIDSet(sLow, idxLow), resolvedIDSet(sHigh, idxHigh))
 	})
@@ -2083,7 +2083,7 @@ func TestPropertyInvariantsExtended(t *testing.T) {
 
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-		scores, ctx := testsuite.RunQuery(q, s)
+		scores, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 
 		assertions.NotEmpty(scores)
 		assertSortedDescByScore(assertions, ctx, scores)
@@ -2104,10 +2104,10 @@ func TestPropertyInvariantsExtended(t *testing.T) {
 		reversed := slices.Clone(base)
 		slices.Reverse(reversed)
 
-		mk := func() *query.SimpleQuery {
+		mk := func() []*query.SimpleQuery {
 			q := &query.SimpleQuery{}
 			q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
-			return q
+			return []*query.SimpleQuery{q}
 		}
 		sForward := buildStorage(base...)
 		scoresF, _ := testsuite.RunQuery(mk(), sForward)

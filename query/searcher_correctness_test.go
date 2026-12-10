@@ -57,7 +57,7 @@ func rangeMatches(t *testing.T, s *storage.Storage, lo, hi *int64, mode query.Ra
 	} {
 		q := &query.SimpleQuery{}
 		clause(q).FieldRange(fieldNumberC, bound(lo), bound(hi), mode, 1.0)
-		scores, _ := testsuite.RunQuery(q, s)
+		scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		got := testsuite.ResolveDocumentIndexes(s, scores)
 		slices.Sort(got)
 		results[i] = got
@@ -149,7 +149,7 @@ func TestRangeEmptyBoundOverEmptyToken(t *testing.T) {
 	for _, mode := range []query.RangeCaptureMode{query.RangeCaptureModeNone, query.RangeCaptureModeLeft, query.RangeCaptureModeRight, query.RangeCaptureModeBoth} {
 		q := &query.SimpleQuery{}
 		q.Musts.FieldRange(fieldNumberC, []byte{}, []byte{}, mode, 1.0)
-		scores, _ := testsuite.RunQuery(q, s)
+		scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertions.Equal([]string{"empty"}, testsuite.ResolveDocumentIndexes(s, scores), "mode %d", mode)
 	}
 }
@@ -182,7 +182,7 @@ func TestMustUnfieldedKeywordMatchesAnyField(t *testing.T) {
 	matched := func(build func(q *query.SimpleQuery)) []string {
 		q := &query.SimpleQuery{}
 		build(q)
-		scores, _ := testsuite.RunQuery(q, s)
+		scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		got := testsuite.ResolveDocumentIndexes(s, scores)
 		slices.Sort(got)
 		return got
@@ -214,10 +214,10 @@ func TestMustUnfieldedKeywordMatchesAnyField(t *testing.T) {
 		"unfielded and fielded Musts intersect")
 
 	// The doc holding the term in both fields still scores both contributions.
-	_, ctx := testsuite.RunQuery(func() *query.SimpleQuery {
+	_, ctx := testsuite.RunQuery(func() []*query.SimpleQuery {
 		q := &query.SimpleQuery{}
 		q.Musts.Keyword([]byte("north"), 1.0, 0)
-		return q
+		return []*query.SimpleQuery{q}
 	}(), s)
 	assertions.Greater(scoreByID(s, ctx, "doc-both"), scoreByID(s, ctx, "doc-title"))
 	assertions.Greater(scoreByID(s, ctx, "doc-both"), scoreByID(s, ctx, "doc-body"))
@@ -253,7 +253,7 @@ func TestBM25IdenticalQueriesScoreIdentically(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("t"), 1.0, 0)
 		q.Musts.Keyword([]byte("u"), 1.0, 0)
-		scores, ctx := testsuite.RunQuery(q, s)
+		scores, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		for _, score := range ctx.Scoring.Scores {
 			bits = append(bits, math.Float32bits(score.Value))
 		}
@@ -299,7 +299,7 @@ func TestUnfieldedKeywordScoresSameBuiltAndLoaded(t *testing.T) {
 		q := &query.SimpleQuery{}
 		q.Shoulds.Keyword([]byte("t"), 1.0, 0)
 		q.Musts.Keyword([]byte("u"), 1.0, 0)
-		scores, ctx := testsuite.RunQuery(q, s)
+		scores, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		for _, score := range ctx.Scoring.Scores {
 			bits = append(bits, math.Float32bits(score.Value))
 		}
@@ -333,7 +333,7 @@ func TestBM25DocWithTokensButZeroLength(t *testing.T) {
 		assertions.NotPanics(func() {
 			q := &query.SimpleQuery{}
 			q.Shoulds.Keyword([]byte(term), 1.0, 0)
-			scores, _ := testsuite.RunQuery(q, s)
+			scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 			assertions.Len(scores, want, term)
 			for _, score := range scores {
 				assertions.Positive(score.Value, "%s: every match must be scored", term)
@@ -411,12 +411,12 @@ func TestScoringResetClearsRanked(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.Shoulds.Keyword([]byte("x"), 1.0, 0)
 
-	searcher.FilterDocuments(ctx, q)
+	searcher.FilterDocuments(ctx, []*query.SimpleQuery{q})
 	searcher.FieldScore(ctx, fieldBodyC)
 	assertions.True(ctx.Scoring.Ranked)
 
-	searcher.FilterDocuments(ctx, q)
-	searcher.BM25Score(ctx, q)
+	searcher.FilterDocuments(ctx, []*query.SimpleQuery{q})
+	searcher.BM25Score(ctx, []*query.SimpleQuery{q})
 	assertions.False(ctx.Scoring.Ranked)
 	scores := searcher.ResolveScores(ctx, true)
 	if assertions.Len(scores, 2) {
@@ -472,8 +472,8 @@ func TestFilterDocumentsReusedContext(t *testing.T) {
 	ctx := &query.QueryContext{}
 
 	matched := func(q *query.SimpleQuery) []string {
-		searcher.FilterDocuments(ctx, q)
-		searcher.BM25Score(ctx, q)
+		searcher.FilterDocuments(ctx, []*query.SimpleQuery{q})
+		searcher.BM25Score(ctx, []*query.SimpleQuery{q})
 		return testsuite.ResolveDocumentIndexes(s, searcher.ResolveScores(ctx, true))
 	}
 
@@ -507,8 +507,8 @@ func TestFuzzyIsOptIn(t *testing.T) {
 		q := &query.SimpleQuery{}
 		build(q)
 		ctx := &query.QueryContext{}
-		searcher.FilterDocuments(ctx, q)
-		searcher.BM25Score(ctx, q)
+		searcher.FilterDocuments(ctx, []*query.SimpleQuery{q})
+		searcher.BM25Score(ctx, []*query.SimpleQuery{q})
 		return testsuite.ResolveDocumentIndexes(s, searcher.ResolveScores(ctx, true))
 	}
 	clauses := map[string]func(q *query.SimpleQuery){
@@ -552,7 +552,7 @@ func TestFuzzyLongKeywordDoesNotPanic(t *testing.T) {
 		assertions.NotPanics(func() {
 			q := &query.SimpleQuery{}
 			build(q)
-			scores, _ := testsuite.RunQuery(q, s)
+			scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 			if name == "mustnot keyword" {
 				assertions.Len(scores, 1, name)
 			} else {

@@ -40,7 +40,7 @@ func TestParseAsciiQueriesUnchanged(t *testing.T) {
 	assertions := assert.New(t)
 
 	parsed, err := dorks.Parse(strings.NewReader(`+age:>=30 -country:UK name:jon~1 title:x;2 "New York" C++ a-b`))
-	if !assertions.NoError(err) || !assertions.Len(parsed.Dorks, 7) {
+	if !assertions.NoError(err) ||  !assertions.Len(parsed.Dorks, 7) {
 		return
 	}
 	d := parsed.Dorks
@@ -76,14 +76,16 @@ func TestCompileAllFieldUsesItsTokenizer(t *testing.T) {
 	}
 
 	values := func(allField uint64) (shoulds, musts []string) {
-		sq := parsed.Compile(allField, en.Tokenizer, fieldTokenizers)
-		for _, entry := range sq.Shoulds.FieldKeywords {
-			assertions.Equal(allField, entry.FieldHash)
-			shoulds = append(shoulds, string(entry.Value.Value))
-		}
-		for _, entry := range sq.Musts.FieldKeywords {
-			assertions.Equal(allField, entry.FieldHash)
-			musts = append(musts, string(entry.Value.Value))
+		qs := parsed.Compile(allField, en.Tokenizer, fieldTokenizers)
+		for _, sq := range qs {
+			for _, entry := range sq.Shoulds.FieldKeywords {
+				assertions.Equal(allField, entry.FieldHash)
+				shoulds = append(shoulds, string(entry.Value.Value))
+			}
+			for _, entry := range sq.Musts.FieldKeywords {
+				assertions.Equal(allField, entry.FieldHash)
+				musts = append(musts, string(entry.Value.Value))
+			}
 		}
 		return shoulds, musts
 	}

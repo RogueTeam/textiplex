@@ -20,7 +20,7 @@ import (
 	"github.com/zeebo/xxh3"
 )
 
-func CompileQueryWith(t *testing.T, q string, def tokenizer.Tokenizer, fields map[uint64]tokenizer.Tokenizer) *query.SimpleQuery {
+func CompileQueryWith(t *testing.T, q string, def tokenizer.Tokenizer, fields map[uint64]tokenizer.Tokenizer) []*query.SimpleQuery {
 	t.Helper()
 	assertions := assert.New(t)
 
@@ -29,7 +29,7 @@ func CompileQueryWith(t *testing.T, q string, def tokenizer.Tokenizer, fields ma
 		return nil
 	}
 
-	sq := parsed.Compile(
+	qs := parsed.Compile(
 		dorks.AllFieldNone,
 		func(in []byte) (seq iter.Seq[*tokenizer.Token]) {
 			return func(yield func(*tokenizer.Token) bool) {
@@ -43,18 +43,18 @@ func CompileQueryWith(t *testing.T, q string, def tokenizer.Tokenizer, fields ma
 		},
 		fields,
 	)
-	if !assertions.NotNil(sq, "Compile(%q) returned nil — it must return the SimpleQuery it built", q) {
+	if !assertions.NotNil(qs, "Compile(%q) returned nil — it must return the SimpleQuery it built", q) {
 		return nil
 	}
 
-	return sq
+	return qs
 }
 
-func CompileEnglishQuery(t *testing.T, q string) *query.SimpleQuery {
+func CompileEnglishQuery(t *testing.T, q string) []*query.SimpleQuery {
 	return CompileQueryWith(t, q, en.Tokenizer, nil)
 }
 
-func CompileSpanishQuery(t *testing.T, q string) *query.SimpleQuery {
+func CompileSpanishQuery(t *testing.T, q string) []*query.SimpleQuery {
 	return CompileQueryWith(t, q, es.Tokenizer, nil)
 }
 
@@ -77,11 +77,11 @@ func SpanishMatchedSet(t *testing.T, q string, s *storage.Storage) []string {
 func MatchedSetWith(t *testing.T, q string, s *storage.Storage, def tokenizer.Tokenizer, fields map[uint64]tokenizer.Tokenizer) []string {
 	t.Helper()
 
-	sq := CompileQueryWith(t, q, def, fields)
-	if sq == nil {
+	qs := CompileQueryWith(t, q, def, fields)
+	if qs == nil {
 		return nil
 	}
-	idxs, _ := RunQuery(sq, s)
+	idxs, _ := RunQuery(qs, s)
 	got := ResolveDocumentIndexes(s, idxs)
 	slices.Sort(got)
 	return got

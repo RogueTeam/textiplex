@@ -263,6 +263,29 @@ func TestReaderBareMustMatchesAnyField(t *testing.T) {
 	}
 }
 
+func TestReaderJoinOperators(t *testing.T) {
+	reader := openReader(t, en.Tokenizer, "",
+		readerDoc{id: "n1", text: map[string]string{"title": "North Star", "body": "Jon Snow"}},
+		readerDoc{id: "n2", text: map[string]string{"title": "Winterfell", "body": "north wind"}},
+		readerDoc{id: "n3", text: map[string]string{"title": "South", "body": "sun"}},
+	)
+
+	type Test struct {
+		query string
+		want  []string
+	}
+	tests := []Test{
+		{query: "+winterfell || +star", want: []string{"n1", "n2"}},
+		{query: "+north &! +star", want: []string{"n2"}},
+		{query: "+winterfell && +star", want: []string{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.query, func(t *testing.T) {
+			assert.New(t).Equal(tc.want, sorted(queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, tc.query)))
+		})
+	}
+}
+
 // Fuzzy matching is opt-in on the Reader: by default "term~k" matches its exact
 // term only, and Reader.LevenshteinMaxK enables it (Reset copies it into the
 // Searcher). Long fuzzy terms must not panic.

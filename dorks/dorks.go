@@ -89,8 +89,15 @@ type Dork struct {
 	Fuzzy    *int           `parser:"('~' @Int)?" json:"fuzzy,omitzero"`
 }
 
+type JoinQuery struct {
+	OrQuery     []*Dork `parser:"('||' @@+)"`
+	AndQuery    []*Dork `parser:"| ('&&' @@+)"`
+	AndNotQuery []*Dork `parser:"| ('&!' @@+)"`
+}
+
 type Query struct {
-	Dorks []*Dork `parser:"@@*"`
+	Dorks  []*Dork      `parser:"@@*"`
+	Joined []*JoinQuery `parser:"@@*"`
 }
 
 var parser = participle.MustBuild[Query](
@@ -98,6 +105,7 @@ var parser = participle.MustBuild[Query](
 	participle.Lexer(lexer.MustSimple([]lexer.SimpleRule{
 		{Name: "whitespace", Pattern: `[ \t\n\r]+`},
 
+		{Name: "JoinOperator", Pattern: `(&!)|(&&)|(\|\|)`},
 		{Name: "Punctuation", Pattern: `:|;|~`},
 		{Name: "MustOperator", Pattern: `\+|\-`},
 		{Name: "MatchOperator", Pattern: "(<=)|(>=)|<|>"},

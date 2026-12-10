@@ -12,13 +12,13 @@ import (
 // RunQuery filters then scores a query against s, returning the ranked doc
 // indices (best first) alongside the populated context so assertions can read
 // raw scores and the resolved bitmap.
-func RunQuery(q *query.SimpleQuery, s *storage.Storage) (scores []query.Score, ctx *query.QueryContext) {
+func RunQuery(qs []*query.SimpleQuery, s *storage.Storage) (scores []query.Score, ctx *query.QueryContext) {
 	searcher := query.New(s)
 	searcher.LevenshteinM = levenshtein.DefaultM
 	searcher.LevenshteinMaxK = levenshtein.DefaultK
 	ctx = &query.QueryContext{}
-	searcher.FilterDocuments(ctx, q)
-	searcher.BM25Score(ctx, q)
+	searcher.FilterDocuments(ctx, qs)
+	searcher.BM25Score(ctx, qs)
 	scores = searcher.ResolveScores(ctx, true)
 	return scores, ctx
 }

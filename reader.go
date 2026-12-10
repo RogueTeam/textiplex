@@ -97,7 +97,7 @@ func (r *Reader) QueryString(skip uint, field SortField, reverse bool, qstr stri
 // field, or a BM25 score of 0 such as a Must boosted ";0" alone gives) come
 // after the ranked ones in both directions; reverse inverts the order of the
 // ranked documents only. skip counts from the start of the resulting sequence.
-func (r *Reader) Query(skip uint, field SortField, reverse bool, q *query.SimpleQuery) (docIds iter.Seq[[]byte], err error) {
+func (r *Reader) Query(skip uint, field SortField, reverse bool, qs []*query.SimpleQuery) (docIds iter.Seq[[]byte], err error) {
 	r.mu.RLock()
 	configured := r.Searcher != nil
 	r.mu.RUnlock()
@@ -106,7 +106,7 @@ func (r *Reader) Query(skip uint, field SortField, reverse bool, q *query.Simple
 	}
 
 	docIds = func(yield func([]byte) bool) {
-		scores, generation, ok := r.score(field, q)
+		scores, generation, ok := r.score(field, qs)
 		if !ok {
 			return
 		}
@@ -137,16 +137,16 @@ func (r *Reader) Query(skip uint, field SortField, reverse bool, q *query.Simple
 // score filters and scores q under the read lock: it reads the mapped index,
 // so Close/Reset must not unmap it meanwhile. The returned scores are heap
 // memory. The deferred unlock keeps the reader usable if scoring panics.
-func (r *Reader) score(field SortField, q *query.SimpleQuery) (scores []query.Score, generation uint64, ok bool) {
+func (r *Reader) score(field SortField, qs []*query.SimpleQuery) (scores []query.Score, generation uint64, ok bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if r.Searcher == nil {
 		return nil, 0, false
 	}
 	var ctx query.QueryContext
-	r.Searcher.FilterDocuments(&ctx, q)
+	r.Searcher.FilterDocuments(&ctx, qs)
 	if field == SortFieldBM25 {
-		r.Searcher.BM25Score(&ctx, q)
+		r.Searcher.BM25Score(&ctx, qs)
 	} else {
 		r.Searcher.FieldScore(&ctx, uint64(field))
 	}

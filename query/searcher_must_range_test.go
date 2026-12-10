@@ -70,7 +70,7 @@ func TestMustRangeGreaterExcludesLowReturnsRest(t *testing.T) {
 	// +amount:>0  → RangeCaptureModeRight, low=0, high=open
 	q.Musts.FieldRange(fieldAmount, testsuite.SortableInt64(0), nil, query.RangeCaptureModeRight, 1.0)
 
-	scores, _ := testsuite.RunQuery(q, s)
+	scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	got := ids(s, scores)
 
 	a.ElementsMatch([]string{"d-a", "d-b", "d-c"}, got,
@@ -93,7 +93,7 @@ func TestMustRangeGreaterEqualIncludesLow(t *testing.T) {
 	// +amount:>=0 → RangeCaptureModeBoth, low=0, high=open
 	q.Musts.FieldRange(fieldAmount, testsuite.SortableInt64(0), nil, query.RangeCaptureModeBoth, 1.0)
 
-	scores, _ := testsuite.RunQuery(q, s)
+	scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	a.ElementsMatch([]string{"d-zero", "d-a"}, ids(s, scores))
 }
 
@@ -114,7 +114,7 @@ func TestMustRangeGreaterUnindexedBoundSingleMatch(t *testing.T) {
 	// +amount:>25 (25 not indexed) → only 30 qualifies
 	q.Musts.FieldRange(fieldAmount, testsuite.SortableInt64(25), nil, query.RangeCaptureModeRight, 1.0)
 
-	scores, _ := testsuite.RunQuery(q, s)
+	scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	a.Equal([]string{"d-c"}, ids(s, scores),
 		"the first in-range token must not be dropped when the bound value is absent")
 }
@@ -134,7 +134,7 @@ func TestMustRangeLessExcludesHigh(t *testing.T) {
 	// +amount:<20 → RangeCaptureModeLeft, low=open, high=20
 	q.Musts.FieldRange(fieldAmount, nil, testsuite.SortableInt64(20), query.RangeCaptureModeLeft, 1.0)
 
-	scores, _ := testsuite.RunQuery(q, s)
+	scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	got := ids(s, scores)
 	a.ElementsMatch([]string{"d-neg", "d-a"}, got)
 	a.NotContains(got, "d-b", "strictly-less must exclude the high bound")
@@ -154,7 +154,7 @@ func TestMustRangeNoMatchEmpty(t *testing.T) {
 	// +amount:>1000 → nothing qualifies
 	q.Musts.FieldRange(fieldAmount, testsuite.SortableInt64(1000), nil, query.RangeCaptureModeRight, 1.0)
 
-	scores, _ := testsuite.RunQuery(q, s)
+	scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	a.Empty(ids(s, scores))
 }
 
@@ -185,7 +185,7 @@ func TestMustKeywordIntersectMustRange(t *testing.T) {
 	q.Musts.FieldKeyword(fieldKindMR, []byte("contract"), 1.0, 0)
 	q.Musts.FieldRange(fieldAmount, testsuite.SortableInt64(0), nil, query.RangeCaptureModeRight, 1.0)
 
-	scores, _ := testsuite.RunQuery(q, s)
+	scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	a.ElementsMatch([]string{"d-c-10", "d-c-20"}, ids(s, scores),
 		"result must be (kind==contract) ∩ (amount>0)")
 }
@@ -205,7 +205,7 @@ func TestMustRangeSurvivesScoring(t *testing.T) {
 	q := &query.SimpleQuery{}
 	q.Musts.FieldRange(fieldAmount, testsuite.SortableInt64(0), nil, query.RangeCaptureModeRight, 1.0)
 
-	scores, _ := testsuite.RunQuery(q, s)
+	scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 	a.Len(scores, 3)
 	for _, score := range scores {
 		a.Positive(score.Value, "every retrieved doc must carry a positive score")

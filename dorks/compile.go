@@ -33,12 +33,9 @@ func PickTokenizer(defTokenizer tokenizer.Tokenizer, fieldsTokenizer map[uint64]
 
 const AllFieldNone = 0
 
-// The all field permits dorks to focus search on a specific field when keywords are
-// received without field
-func (q *Query) Compile(allField uint64, defTokenizer tokenizer.Tokenizer, fieldsTokenizer map[uint64]tokenizer.Tokenizer) (sq *query.SimpleQuery) {
-	sq = new(query.SimpleQuery)
-
-	for _, dork := range q.Dorks {
+func prepareSimpleQuery(allField uint64, defTokenizer tokenizer.Tokenizer, fieldsTokenizer map[uint64]tokenizer.Tokenizer, op query.JoinOperator, dorks []*Dork) (q *query.SimpleQuery) {
+	q = &query.SimpleQuery{Operator: op}
+	for _, dork := range dorks {
 		// The clause bucket is chosen once per dork. Analysis happens for every
 		// bucket, Musts included: the index stores analyzed tokens, so an
 		// unanalyzed term misses the index, and for a Must that makes
@@ -46,11 +43,11 @@ func (q *Query) Compile(allField uint64, defTokenizer tokenizer.Tokenizer, field
 		var targetClause *query.Clause
 		switch dork.Operator {
 		case OperatorMust:
-			targetClause = &sq.Musts
+			targetClause = &q.Musts
 		case OperatorMustNot:
-			targetClause = &sq.MustNots
+			targetClause = &q.MustNots
 		default: // OperatorNone
-			targetClause = &sq.Shoulds
+			targetClause = &q.Shoulds
 		}
 
 		var boost float32
@@ -105,5 +102,43 @@ func (q *Query) Compile(allField uint64, defTokenizer tokenizer.Tokenizer, field
 			}
 		}
 	}
-	return sq
+
+	return q
+}
+
+// The all field permits dorks to focus search on a specific field when keywords are
+// received without field
+func (q *Query) Compile(allField uint64, defTokenizer tokenizer.Tokenizer, fieldsTokenizer map[uint64]tokenizer.Tokenizer) (qs []*query.SimpleQuery) {
+	if len(q.Dorks) == 0 && len(q.Joined) == 0 {
+		return
+	}
+
+	qsLength := len(q.Joined)
+	if len(q.Dorks) > 0 {
+		qsLength++
+	}
+
+	qs = make([]*query.SimpleQuery, 0, qsLength)
+	if len(q.Dorks) > 0 {
+		qs = append(qs, prepareSimpleQuery(allField, defTokenizer, fieldsTokenizer, query.JoinOperatorNone, q.Dorks))
+	}
+
+	for _, sub := range q.Joined {
+		var dorks []*Dork
+		var operator query.JoinOperator
+		switch {
+		case sub.AndQuery != nil:
+			dorks = sub.AndQuery
+			operator = query.JoinOperatorAnd
+		case sub.AndNotQuery != nil:
+			dorks = sub.AndNotQuery
+			operator = query.JoinOperatorAndNot
+		case sub.OrQuery != nil:
+			dorks = sub.OrQuery
+			operator = query.JoinOperatorOr
+		}
+
+		qs = append(qs, prepareSimpleQuery(allField, defTokenizer, fieldsTokenizer, operator, dorks))
+	}
+	return qs
 }

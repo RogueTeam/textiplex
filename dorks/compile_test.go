@@ -46,23 +46,26 @@ func TestCompileReturnsBuiltQuery(t *testing.T) {
 		return
 	}
 
-	sq := parsed.Compile(dorks.AllFieldNone, en.Tokenizer, nil)
-	if !assertions.NotNil(sq, "Compile must return the SimpleQuery it built, not nil") {
+	qs := parsed.Compile(dorks.AllFieldNone, en.Tokenizer, nil)
+	if !assertions.NotEmpty(qs, "Compile must return the SimpleQuery it built, not nil") {
 		return
 	}
 
-	// The clauses must carry the parsed dorks in the right buckets.
-	// "contrato" (bare keyword) and "precio:>1000" (bare field range) are both
-	// unprefixed, so both land in Shoulds: one Keyword + one FieldRange.
-	assertions.Len(sq.Shoulds.Keywords, 1, "bare keyword should land in Shoulds.Keywords")
-	assertions.Len(sq.Shoulds.FieldRanges, 1, "bare range match should land in Shoulds.FieldRanges")
-	assertions.Equal(2, sq.Shoulds.Count(), "Shoulds holds the bare keyword and the bare range")
+	for _, sq := range qs {
 
-	// "+medellin" is a Must keyword.
-	assertions.Len(sq.Musts.Keywords, 1, "+term should land in Musts.Keywords")
-	assertions.Equal(1, sq.Musts.Count())
+		// The clauses must carry the parsed dorks in the right buckets.
+		// "contrato" (bare keyword) and "precio:>1000" (bare field range) are both
+		// unprefixed, so both land in Shoulds: one Keyword + one FieldRange.
+		assertions.Len(sq.Shoulds.Keywords, 1, "bare keyword should land in Shoulds.Keywords")
+		assertions.Len(sq.Shoulds.FieldRanges, 1, "bare range match should land in Shoulds.FieldRanges")
+		assertions.Equal(2, sq.Shoulds.Count(), "Shoulds holds the bare keyword and the bare range")
 
-	assertions.Zero(sq.MustNots.Count(), "no -term, MustNots stays empty")
+		// "+medellin" is a Must keyword.
+		assertions.Len(sq.Musts.Keywords, 1, "+term should land in Musts.Keywords")
+		assertions.Equal(1, sq.Musts.Count())
+
+		assertions.Zero(sq.MustNots.Count(), "no -term, MustNots stays empty")
+	}
 }
 
 // ── Bare keyword → Should, matches the token in any field ─────────────────────
@@ -126,9 +129,9 @@ func TestCompilePhraseExpandsToTerms(t *testing.T) {
 	)
 
 	// The phrase compiles to two Should keywords [obras, publicas].
-	sq := testsuite.CompileSpanishQuery(t, `"Obras Publicas"`)
-	if assertions.NotNil(sq) {
-		assertions.Len(sq.Shoulds.Keywords, 2, "phrase must expand into one Should per term")
+	qs := testsuite.CompileSpanishQuery(t, `"Obras Publicas"`)
+	if assertions.NotEmpty(qs) {
+		assertions.Len(qs[0].Shoulds.Keywords, 2, "phrase must expand into one Should per term")
 	}
 
 	got := testsuite.SpanishMatchedSet(t, `"Obras Publicas"`, s)

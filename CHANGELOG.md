@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 1.11.0 (2026-12-10)
+
+
+### Features
+
+* support for multi query join operations ([f3d7a23](https://github.com/RogueTeam/textiplex/commit/f3d7a233fe8400600c8692aaa88df5144a29167f))
+
 ### 1.10.2 (2026-12-04)
 
 ### 1.10.1 (2026-12-03)

@@ -22,3 +22,17 @@ func TimeField(dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDef
 
 	return BaseFieldDefinitionSize(dst) + TokenSize(token)
 }
+
+func DurationField(dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDefinition], name string, d time.Duration) (size uint64) {
+	dst.Hash = xxh3.HashString(name)
+	dst.Length = 1
+
+	token := tokPool.Get()
+	token.Frequency = 1
+	token.Value = make([]byte, 8)
+	dst.Tokens = []*storage.TokenDefinition{token}
+
+	numeric.PutSortableInteger(token.Value, d)
+
+	return BaseFieldDefinitionSize(dst) + TokenSize(token)
+}

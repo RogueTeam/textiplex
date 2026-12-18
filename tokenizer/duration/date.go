@@ -7,7 +7,7 @@ import (
 
 	"github.com/RogueTeam/textiplex/numeric"
 	"github.com/RogueTeam/textiplex/tokenizer"
-
+)
 
 func Tokenizer(in []byte) (seq iter.Seq[*tokenizer.Token]) {
 	return func(yield func(*tokenizer.Token) bool) {

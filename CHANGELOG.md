@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 1.12.0 (2026-12-18)
+
+
+### Features
+
+* support for duration parsing ([00f0372](https://github.com/RogueTeam/textiplex/commit/00f03727e951887ed5eb874fe9f769a6aeffee2c))
+
 ## 1.11.0 (2026-12-10)
 
 

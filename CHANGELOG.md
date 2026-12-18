@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 1.12.1 (2026-12-18)
+
+
+### Bug Fixes
+
+* renamed internal package name for duration ([fd768fc](https://github.com/RogueTeam/textiplex/commit/fd768fc701834db27a78718c9bd73fe2125d422a))
+
 ## 1.12.0 (2026-12-18)
 
 

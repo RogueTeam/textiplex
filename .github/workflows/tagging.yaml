@@ -20,8 +20,8 @@ jobs:
         run: |
           git checkout dev
           git fetch --all --tags
-          git config --global user.email "antoniodonis.job.contact@gmail.com"
-          git config --global user.name "Antonio Donis"
+          git config --global user.email "25905819+shoriwe@users.noreply.github.com"
+          git config --global user.name "Shoriwe"
       - name: Changelog
         run: 'npx standard-version --message "[ci skip] chore(release): %s"'
       - name: Push changes

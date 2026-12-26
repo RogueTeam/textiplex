@@ -575,9 +575,10 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 					continue
 				}
 				if len(tokenDef.Value) > MaxRawValueSize {
-					return fmt.Errorf("%w: token of %d bytes in document %d", ErrValueTooLong, len(tokenDef.Value), docIndex)
+					queryPd.Value = tokenDef.Value[:MaxRawValueSize]
+				} else {
+					queryPd.Value = tokenDef.Value
 				}
-				queryPd.Value = tokenDef.Value
 				pd, found := fieldAccumulator.Tokens.Lookup(&queryPd)
 				if !found {
 					postingListsCounter++

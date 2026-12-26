@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 1.12.3 (2026-12-26)
+
+
+### Bug Fixes
+
+* use queryPd.Value instead of tokenDev.Value to prevent invalid matching of sizes ([4a6c4e3](https://github.com/RogueTeam/textiplex/commit/4a6c4e3d2125ed5bf63f3ac699e2071b9aea3486))
+
 ### 1.12.2 (2026-12-26)
 
 

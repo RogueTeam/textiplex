@@ -574,16 +574,18 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 				if tokenDef == nil {
 					continue
 				}
+
 				if len(tokenDef.Value) > MaxRawValueSize {
 					queryPd.Value = tokenDef.Value[:MaxRawValueSize]
 				} else {
 					queryPd.Value = tokenDef.Value
 				}
+
 				pd, found := fieldAccumulator.Tokens.Lookup(&queryPd)
 				if !found {
 					postingListsCounter++
 					pd = pdPool.Get()
-					*pd = PostingData{Value: tokenDef.Value}
+					*pd = PostingData{Value: queryPd.Value}
 					fieldAccumulator.Tokens.Set(pd)
 					s.Size += uint64(TokenSize)
 				} else if n := len(pd.Freqs); n > 0 && pd.Freqs[n-1].DocumentIndex == docIdxUi32 {

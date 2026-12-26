@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 1.12.2 (2026-12-26)
+
+
+### Bug Fixes
+
+* tokens longer than the maximum are truncated instead of rejected ([13a0c65](https://github.com/RogueTeam/textiplex/commit/13a0c6550bbc7837d20e0b95522133dd51935ca1))
+
 ### 1.12.1 (2026-12-18)
 
 

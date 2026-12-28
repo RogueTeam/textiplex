@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 2.1.0 (2026-12-28)
+
+
+### Features
+
+* document ids are UUIDs ([5f73283](https://github.com/RogueTeam/textiplex/commit/5f73283ca9c5838b3990292a8acdca41db352b13))
+
 ### 2.0.1 (2026-12-28)
 
 

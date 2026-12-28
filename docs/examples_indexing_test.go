@@ -2,6 +2,8 @@ package docs_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"iter"
@@ -9,6 +11,7 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/RogueTeam/textiplex/v2"
 	"github.com/RogueTeam/textiplex/v2/fields"
@@ -41,7 +44,53 @@ func indexBatch(batch *fields.Batch, tokenizers map[uint64]tokenizer.Tokenizer) 
 	return reader
 }
 
-// show prints the ids that a query returns.
+// NumberID makes the id of a document from its number, and IDNumber gets it back.
+func NumberID(number uint64) (id uuid.UUID) {
+	binary.BigEndian.PutUint64(id[8:], number)
+	return id
+}
+
+func IDNumber(id uuid.UUID) (number uint64) {
+	return binary.BigEndian.Uint64(id[8:])
+}
+
+// TextID makes an id from a text of up to 16 bytes, and IDText gets it back.
+func TextID(text string) (id uuid.UUID) {
+	if len(text) > len(id) {
+		// Cutting it could give the id of another document
+		panic(text + " does not fit in an id")
+	}
+	copy(id[:], text)
+	return id
+}
+
+func IDText(id uuid.UUID) (text string) {
+	return string(bytes.TrimRight(id[:], "\x00"))
+}
+
+// KeyID makes an id from a text of any length. The same text always gives the same
+// id, and there is no way back from it.
+func KeyID(key string) (id uuid.UUID) {
+	hash := sha256.Sum256([]byte(key))
+	return uuid.UUID(hash[:16])
+}
+
+func Example_ids() {
+	number := NumberID(1250)
+	fmt.Println(number, IDNumber(number))
+
+	code := TextID("NV-101")
+	fmt.Println(code, IDText(code))
+
+	fmt.Println(KeyID("contracts/CO1.PCCNTR.123456"))
+	// Output:
+	// 00000000-0000-0000-0000-0000000004e2 1250
+	// 4e562d31-3031-0000-0000-000000000000 NV-101
+	// 64f5d8e8-d1eb-16bf-4f38-efa92ed841a6
+}
+
+// show prints the documents that a query returns: the ones of the library by their
+// name, and the rest by the text that their id is made of.
 func show(reader *textiplex.Reader, query string) {
 	ids, err := reader.QueryString(0, textiplex.SortFieldBM25, false, query)
 	if err != nil {
@@ -50,7 +99,11 @@ func show(reader *textiplex.Reader, query string) {
 	}
 	fmt.Print(query, ":")
 	for id := range ids {
-		fmt.Printf(" %s", id)
+		name := IDText(id)
+		if book, found := books[id]; found {
+			name = book.Name
+		}
+		fmt.Printf(" %s", name)
 	}
 	fmt.Println()
 }
@@ -66,7 +119,7 @@ func Example_document() {
 	size += fields.KeywordField(genre, tokens, "genre", []byte("cookbook"))
 	size += fields.IntegerField(year, tokens, "year", 1987)
 
-	id := storage.DocumentId{Value: storage.RawValueFrom("kitchen")}
+	id := uuid.New() // or the one it has in your database
 	batch.Insert(id, size, title, genre, year)
 	// END
 	fmt.Println(len(batch.Documents))
@@ -109,7 +162,7 @@ func Example_tags() {
 			size += fields.KeywordField(field, tokens, "tag", []byte(tag))
 			document = append(document, field)
 		}
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(id)}, size, document...)
+		batch.Insert(TextID(id), size, document...)
 	}
 
 	reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("tag"): keyword.Tokenizer})
@@ -130,7 +183,7 @@ func Example_numbers() {
 	for city, degrees := range map[string]int{"Oslo": -7, "Bogota": 14, "Dubai": 38} {
 		field := defs.Get()
 		size := fields.IntegerField(field, tokens, "degrees", degrees)
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(city)}, size, field)
+		batch.Insert(TextID(city), size, field)
 	}
 
 	reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("degrees"): integer.Tokenizer})
@@ -155,7 +208,7 @@ func Example_dates() {
 	} {
 		field := defs.Get()
 		size := fields.TimeField(field, tokens, "at", at)
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(id)}, size, field)
+		batch.Insert(TextID(id), size, field)
 	}
 
 	reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("at"): date.Tokenizer})
@@ -166,7 +219,7 @@ func Example_dates() {
 	byTime := textiplex.SortField(xxh3.HashString("at"))
 	ids, _ := reader.QueryString(0, byTime, false, "+at:>=2024-05-01 +at:<2024-05-02")
 	for id := range ids {
-		fmt.Printf("%s ", id)
+		fmt.Print(IDText(id), " ")
 	}
 	// Output:
 	// at:2024-05-01: midnight
@@ -181,7 +234,7 @@ func Example_positions() {
 	batch := fields.NewBatch(1)
 	body := defs.Get()
 	size := fields.TextFieldWithPositions(body, tokens, "body", []byte(text), en.Tokenizer)
-	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom("cities")}, size, body)
+	batch.Insert(TextID("cities"), size, body)
 	reader := indexBatch(batch, nil)
 	defer reader.Close()
 
@@ -193,9 +246,9 @@ func Example_positions() {
 		return
 	}
 	for i, frequency := range index.FrequenciesOf(token) {
-		id := index.DocumentsIds[frequency.DocumentIndex].Value.Bytes()
+		id := index.DocumentsIds[frequency.DocumentIndex]
 		positions, offsets := index.PositionsOf(token, i)
-		fmt.Printf("%s: %d times, tokens %v, bytes %v\n", id, frequency.Frequency, positions, offsets)
+		fmt.Printf("%s: %d times, tokens %v, bytes %v\n", IDText(id), frequency.Frequency, positions, offsets)
 	}
 	// END
 	// Output:
@@ -205,9 +258,9 @@ func Example_positions() {
 func Example_batches() {
 	directory, _ := os.MkdirTemp("", "index")
 	defer os.RemoveAll(directory)
-	documents := func(yield func(id int, text string) bool) {
-		for id := range 1000 {
-			if !yield(id, "a document that comes from somewhere else") {
+	documents := func(yield func(id uuid.UUID, text string) bool) {
+		for range 1000 {
+			if !yield(uuid.New(), "a document that comes from somewhere else") {
 				return
 			}
 		}
@@ -230,7 +283,7 @@ func Example_batches() {
 	for id, text := range documents {
 		body := defs.Get()
 		size := fields.TextField(body, tokens, "body", []byte(text), en.Tokenizer)
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(fmt.Append(nil, id))}, size, body)
+		batch.Insert(id, size, body)
 
 		if batch.Size >= maxBatchSize {
 			if err := flush(); err != nil {
@@ -247,7 +300,7 @@ func Example_batches() {
 	segments, _ := os.ReadDir(directory)
 	fmt.Println(len(segments), "segments")
 	// Output:
-	// 6 segments
+	// 5 segments
 }
 
 func Example_writer() {
@@ -277,7 +330,7 @@ func Example_writer() {
 			for text := range texts {
 				body := defs.Get()
 				size := fields.TextField(body, tokens, "body", []byte(text), en.Tokenizer)
-				batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(text)}, size, body)
+				batch.Insert(uuid.New(), size, body)
 			}
 			if len(batch.Documents) > 0 {
 				errs[worker] = writer.Batch(batch)
@@ -318,7 +371,7 @@ func Example_lowercaseKeyword() {
 	for _, genre := range []string{"Novel", "NOVEL"} {
 		field := defs.Get()
 		size := fields.KeywordField(field, tokens, "genre", bytes.ToLower([]byte(genre)))
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom("a " + genre)}, size, field)
+		batch.Insert(TextID("a "+genre), size, field)
 	}
 
 	reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("genre"): LowercaseKeyword})
@@ -339,7 +392,7 @@ func writeIndex(directory string, texts ...string) (err error) {
 	for _, text := range texts {
 		body := defs.Get()
 		size := fields.TextField(body, tokens, "body", []byte(text), en.Tokenizer)
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(text)}, size, body)
+		batch.Insert(TextID(text), size, body)
 	}
 	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: os.TempDir()}
 	if err = writer.Batch(batch); err != nil {

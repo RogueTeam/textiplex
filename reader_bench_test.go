@@ -8,6 +8,7 @@ import (
 	"github.com/RogueTeam/textiplex/v2/fields"
 	"github.com/RogueTeam/textiplex/v2/pool"
 	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/testsuite"
 	"github.com/RogueTeam/textiplex/v2/tokenizer"
 	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
 	"github.com/RogueTeam/textiplex/v2/tokenizer/integer"
@@ -50,7 +51,7 @@ func BenchmarkReaderQueryString(b *testing.B) {
 		size += fields.IntegerField(field, tokenPool, "age", (i*37)%90)
 		defs = append(defs, field)
 
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(fmt.Sprintf("doc-%06d", i))}, size, defs...)
+		batch.Insert(testsuite.MakeId(fmt.Sprintf("doc-%06d", i)), size, defs...)
 	}
 	if err := w.Batch(batch); err != nil {
 		b.Fatal(err)

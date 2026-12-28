@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"unsafe"
+	"uuid"
 
 	"github.com/RoaringBitmap/roaring/v2"
 	"github.com/RogueTeam/textiplex/v2/pointers"
@@ -409,9 +410,8 @@ type Storage struct {
 	// The storage's fields: Fields.Map for lookups by hash, Fields.SortedFields
 	// to visit every field in a fixed order.
 	Fields FieldsTable
-	// Documents mapped only unce to the sub-slices of buffer for quick convertion between
-	// index form and human-readble form
-	DocumentsIds []DocumentId
+	// Id of every document, by its index
+	DocumentsIds []uuid.UUID
 	// Posting lists used once the caller knows which fields-tokens to query
 	PostingLists PostingLists
 	// Token frequencies
@@ -479,7 +479,7 @@ func (s *Storage) positionsStart(index uint64) (start uint64) {
 }
 
 func (s *Storage) ColdInitialize() {
-	s.Version = VersionV2
+	s.Version = CurrentVersion
 	s.Fields = FieldsTable{}
 	s.Initialized = true
 }
@@ -497,11 +497,9 @@ func (s *Storage) Reset() (err error) {
 // keep the order they are passed in; a document's position is its internal
 // index.
 //
-// It returns ErrValueTooLong if a document id is longer than MaxRawValueSize
-// bytes (cut short, two of them could become the same one), and
-// ErrTooManyDocuments past the uint32 document limit. If building fails the
-// storage is left unchanged. A token that long is cut to its first
-// MaxRawValueSize bytes, which are the only thing that finds it.
+// It returns ErrTooManyDocuments past the uint32 document limit. If building
+// fails the storage is left unchanged. A token longer than MaxRawValueSize is cut
+// to its first MaxRawValueSize bytes, which are the only thing that finds it.
 //
 // If the storage was loaded from a file it is closed only once the new
 // storage is built, so docs may safely point into the old mapping (for
@@ -535,7 +533,7 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 	}
 	s.ColdInitialize()
 
-	s.DocumentsIds = make([]DocumentId, len(docs))
+	s.DocumentsIds = make([]uuid.UUID, len(docs))
 
 	// Header and footer are always fixed size
 	s.Size = uint64(HeaderSize) + uint64(FooterSize)
@@ -571,17 +569,10 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 		if doc == nil {
 			return fmt.Errorf("document %d is nil", docIndex)
 		}
-		if doc.Id.Value.Truncated() {
-			return fmt.Errorf("%w: document %d id is %d bytes", ErrValueTooLong, docIndex, doc.Id.Value.Size)
-		}
-		// Zero the unused tail of the slot so stale bytes from a reused
-		// DocumentId never reach the file.
-		id := doc.Id
-		clear(id.Value.Data[id.Value.Size:])
-		s.DocumentsIds[docIndex] = id
+		s.DocumentsIds[docIndex] = doc.Id
 		docIdxUi32 := uint32(docIndex)
 
-		// doc id header + doc id bytes
+		// doc id
 		s.Size += uint64(DocumentIdSize)
 
 		for _, fieldDef := range doc.Fields {
@@ -709,7 +700,6 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 	// The sources of the field being built, by document. Reused by every field.
 	var sources []PositionsSource
 	if positionsCounter > 0 {
-		s.Version = VersionV3
 		s.PositionBlocks = make([]PositionBlock, (tokensFreqsCounter+FrequenciesPerBlock-1)/FrequenciesPerBlock)
 		s.Positions = make([]uint32, 0, positionsCounter)
 		s.Offsets = make([]uint32, 0, positionsCounter)
@@ -822,8 +812,8 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 			}
 		}
 
-		// positions count + blocks + positions + offsets
-		s.Size += 8 + uint64(len(s.PositionBlocks))*uint64(PositionBlockSize) + 8*positionsCounter
+		// blocks + positions + offsets
+		s.Size += uint64(len(s.PositionBlocks))*uint64(PositionBlockSize) + 8*positionsCounter
 	}
 	s.Fields.SortedFields() // now, as searches can be concurrent
 	return nil
@@ -875,26 +865,17 @@ func (s *Storage) save(name string, noReplace bool) (err error) {
 	// File Header
 	header := Header{
 		Magic:                     MagicNumber,
-		Version:                   VersionV2,
+		Version:                   CurrentVersion,
 		TotalDocuments:            uint32(len(s.DocumentsIds)),
 		FieldCount:                uint64(len(s.Fields.Map)),
 		TotalPostingLists:         uint64(s.PostingLists.Len()),
 		TotalPostingListsDataSize: uint64(s.PostingLists.DataSize()),
 		TotalTokenFrequencies:     uint64(len(s.TokenFrequencies)),
-	}
-	totalPositions := uint64(len(s.Positions))
-	if totalPositions > 0 {
-		header.Version = VersionV3
+		TotalPositions:            uint64(len(s.Positions)),
 	}
 	_, err = dst.Write(pointers.UnsafeValueBytes(&header))
 	if err != nil {
 		return fmt.Errorf("failed to write header: %w", err)
-	}
-	if totalPositions > 0 {
-		_, err = dst.Write(pointers.UnsafeValueBytes(&totalPositions))
-		if err != nil {
-			return fmt.Errorf("failed to write positions count: %w", err)
-		}
 	}
 
 	// Document Ids table
@@ -914,7 +895,7 @@ func (s *Storage) save(name string, noReplace bool) (err error) {
 	}
 
 	// Write positions
-	if totalPositions > 0 {
+	if len(s.Positions) > 0 {
 		_, err = dst.Write(pointers.UnsafeSliceBytes(s.PositionBlocks))
 		if err != nil {
 			return fmt.Errorf("failed to write position blocks: %w", err)
@@ -1007,9 +988,9 @@ func (s *Storage) Close() (err error) {
 // mapping. A storage that is already loaded is closed first.
 //
 // Load checks the file's structure: magic number, version, that every table
-// fits in the file, and (since format v2) that the footer is present. It does not
-// read every byte, so it stays fast on large indexes; call Verify for the full
-// checksum and cross-reference check. Errors caused by the file's contents
+// fits in the file, and that the footer is present. It does not read every byte,
+// so it stays fast on large indexes; call Verify for the full checksum and
+// cross-reference check. Errors caused by the file's contents
 // wrap ErrCorrupt (or ErrUnsupportedVersion). On error the storage is left
 // empty.
 func (s *Storage) Load(name string) (err error) {
@@ -1088,33 +1069,23 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 		return corruptf("bad magic number %#x: not a textiplex index (or written on a machine of the other byte order)", header.Magic)
 	}
 
-	body := buffer
-	switch header.Version {
-	case VersionV1:
-	case VersionV2, VersionV3:
-		if uintptr(len(buffer)) < HeaderSize+FooterSize {
-			return corruptf("file is %d bytes, too small for a version %d index", len(buffer), header.Version)
-		}
-		footer := (*Footer)(unsafe.Pointer(&buffer[uintptr(len(buffer))-FooterSize]))
-		if footer.Magic != FooterMagic {
-			return corruptf("footer missing: the file is truncated or was not completely written")
-		}
-		body = buffer[:uintptr(len(buffer))-FooterSize]
-	default:
+	switch {
+	case header.Version < VersionV4:
+		return fmt.Errorf("%w: written by textiplex v2.0 or older, whose document ids are not UUIDs: index the documents again", ErrUnsupportedVersion)
+	case header.Version > CurrentVersion:
 		return fmt.Errorf("%w: version %d (this build reads up to %d)", ErrUnsupportedVersion, header.Version, CurrentVersion)
 	}
 
-	rest := body[HeaderSize:]
-
-	var totalPositions uint64
-	if header.Version >= VersionV3 {
-		count, err := mapSlice[uint64](&rest, 1, "positions count")
-		if err != nil {
-			return err
-		}
-		totalPositions = count[0]
+	if uintptr(len(buffer)) < HeaderSize+FooterSize {
+		return corruptf("file is %d bytes, too small for an index", len(buffer))
 	}
-	documentsIds, err := mapSlice[DocumentId](&rest, uint64(header.TotalDocuments), "document ids")
+	footer := (*Footer)(unsafe.Pointer(&buffer[uintptr(len(buffer))-FooterSize]))
+	if footer.Magic != FooterMagic {
+		return corruptf("footer missing: the file is truncated or was not completely written")
+	}
+	rest := buffer[HeaderSize : uintptr(len(buffer))-FooterSize]
+
+	documentsIds, err := mapSlice[uuid.UUID](&rest, uint64(header.TotalDocuments), "document ids")
 	if err != nil {
 		return err
 	}
@@ -1125,16 +1096,16 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 
 	var positionBlocks []PositionBlock
 	var positions, offsets []uint32
-	if header.Version >= VersionV3 {
+	if header.TotalPositions > 0 {
 		positionBlocks, err = mapSlice[PositionBlock](&rest, (header.TotalTokenFrequencies+FrequenciesPerBlock-1)/FrequenciesPerBlock, "position blocks")
 		if err != nil {
 			return err
 		}
-		positions, err = mapSlice[uint32](&rest, totalPositions, "positions")
+		positions, err = mapSlice[uint32](&rest, header.TotalPositions, "positions")
 		if err != nil {
 			return err
 		}
-		offsets, err = mapSlice[uint32](&rest, totalPositions, "offsets")
+		offsets, err = mapSlice[uint32](&rest, header.TotalPositions, "offsets")
 		if err != nil {
 			return err
 		}
@@ -1199,7 +1170,7 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 		rest = rest[n:]
 	}
 
-	if header.Version >= VersionV2 && len(rest) != 0 {
+	if len(rest) != 0 {
 		return corruptf("%d unexpected bytes before the footer", len(rest))
 	}
 
@@ -1215,6 +1186,6 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 		Headers:       plHeaders,
 		DocumentCount: uint64(header.TotalDocuments),
 	}
-	s.Size = uint64(len(buffer)) - uint64(len(rest))
+	s.Size = uint64(len(buffer))
 	return nil
 }

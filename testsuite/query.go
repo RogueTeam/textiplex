@@ -1,8 +1,7 @@
 package testsuite
 
 import (
-	"bytes"
-	"strings"
+	"slices"
 
 	"github.com/RogueTeam/textiplex/v2/levenshtein"
 	"github.com/RogueTeam/textiplex/v2/query"
@@ -23,24 +22,19 @@ func RunQuery(qs []*query.SimpleQuery, s *storage.Storage) (scores []query.Score
 	return scores, ctx
 }
 
-// IndexOfDocument returns the internal index assigned to an external doc id after
-// the alphabetical sort performed by BuildFrom.
-func IndexOfDocument(s *storage.Storage, id string) (uint32, bool) {
-	asBytes := []byte(id)
-	for i := range s.DocumentsIds {
-		d := &s.DocumentsIds[i]
-		if bytes.Equal(asBytes, d.Value.Bytes()) {
-			return uint32(i), true
-		}
-	}
-	return 0, false
+// IndexOfDocument returns the internal index of the document that MakeDoc created
+// with a name.
+func IndexOfDocument(s *storage.Storage, name string) (uint32, bool) {
+	index := slices.Index(s.DocumentsIds, MakeId(name))
+	return uint32(max(index, 0)), index >= 0
 }
 
-// ResolveDocumentIndexes maps a ranked slice of internal indices back to external ids.
+// ResolveDocumentIndexes maps a ranked slice of internal indices back to the names
+// of their documents (see IdName).
 func ResolveDocumentIndexes(s *storage.Storage, scores []query.Score) []string {
 	out := make([]string, len(scores))
 	for i, score := range scores {
-		out[i] = strings.Clone(s.DocumentsIds[score.Index].Value.UnsafeString())
+		out[i] = IdName(s.DocumentsIds[score.Index])
 	}
 	return out
 }

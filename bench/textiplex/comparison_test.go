@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"uuid"
 
 	"comparison"
 
@@ -36,7 +37,10 @@ func build(dir string, articles []comparison.Article, positions bool) (err error
 			title, content := fieldPool.Get(), fieldPool.Get()
 			size := textField(title, tokenPool, "title", []byte(article.Title), en.TokenizerWithoutStopwords)
 			size += textField(content, tokenPool, "content", []byte(article.Content), en.TokenizerWithoutStopwords)
-			batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(article.Id)}, size, title, content)
+			// The ids of the articles are a few digits, which fit in the bytes of a UUID
+			var id uuid.UUID
+			copy(id[:], article.Id)
+			batch.Insert(id, size, title, content)
 		}
 		return writer.Batch(batch)
 	})
@@ -74,7 +78,7 @@ func open(dir string) (search comparison.Search, closeIndex func() error, err er
 			return nil, fmt.Errorf("failed to query: %w", err)
 		}
 		for id := range found {
-			ids = append(ids, string(id))
+			ids = append(ids, strings.TrimRight(string(id[:]), "\x00"))
 			if len(ids) == limit {
 				break
 			}

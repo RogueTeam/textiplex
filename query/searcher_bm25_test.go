@@ -398,7 +398,7 @@ func TestShouldMultiTermAdditive(t *testing.T) {
 
 	scores, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 
-	assertions.Equal("doc-both", s.DocumentsIds[scores[0].Index].Value.UnsafeString(), "two-term match must rank first")
+	assertions.Equal("doc-both", testsuite.IdName(s.DocumentsIds[scores[0].Index]), "two-term match must rank first")
 	assertions.Greater(scoreByID(s, ctx, "doc-both"), scoreByID(s, ctx, "doc-alpha"),
 		"matching both terms must score strictly higher than matching one")
 }
@@ -1013,7 +1013,7 @@ const fieldNotes = uint64(3)
 func resolvedIDSet(s *storage.Storage, scores []query.Score) map[string]bool {
 	out := make(map[string]bool, len(scores))
 	for _, score := range scores {
-		out[s.DocumentsIds[score.Index].Value.UnsafeString()] = true
+		out[testsuite.IdName(s.DocumentsIds[score.Index])] = true
 	}
 	return out
 }
@@ -1401,7 +1401,7 @@ func TestClauseCombinationsExtended(t *testing.T) {
 		q.Musts.Keyword([]byte("contrato"), 1.0, 0)
 		q.Shoulds.Keyword([]byte("destacado"), 1.0, 0)
 		scores, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
-		assertions.Equal("doc-y", s.DocumentsIds[scores[0].Index].Value.UnsafeString(),
+		assertions.Equal("doc-y", testsuite.IdName(s.DocumentsIds[scores[0].Index]),
 			"the only must-match carrying the should term must rank first")
 		assertions.Len(scores, 3)
 	})
@@ -1575,7 +1575,7 @@ func TestRankingSubtleties(t *testing.T) {
 		q.Shoulds.Keyword([]byte("contrato"), 1.0, 0)
 		scores, ctx := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
 		assertSortedDescByScore(assertions, ctx, scores)
-		assertions.Equal("doc-hi", s.DocumentsIds[scores[0].Index].Value.UnsafeString())
+		assertions.Equal("doc-hi", testsuite.IdName(s.DocumentsIds[scores[0].Index]))
 	})
 
 	t.Run("one saturated tf still ranks first", func(t *testing.T) {
@@ -1645,7 +1645,7 @@ func TestCorpusLevelIDF(t *testing.T) {
 		q.Shoulds.Keyword([]byte("comun"), 1.0, 0)
 		q.Shoulds.Keyword([]byte("raro"), 1.0, 0)
 		idxs, _ := testsuite.RunQuery([]*query.SimpleQuery{q}, s)
-		assertions.Equal("doc-rare", s.DocumentsIds[idxs[0].Index].Value.UnsafeString(),
+		assertions.Equal("doc-rare", testsuite.IdName(s.DocumentsIds[idxs[0].Index]),
 			"the doc carrying the rare term must rank first")
 	})
 
@@ -2117,7 +2117,7 @@ func TestPropertyInvariantsExtended(t *testing.T) {
 
 		assertions.Equal(testsuite.ResolveDocumentIndexes(sForward, scoresF), testsuite.ResolveDocumentIndexes(sReverse, scoresR))
 		for i := range scoresF {
-			idF, idR := sForward.DocumentsIds[scoresF[i].Index].Value.UnsafeString(), sReverse.DocumentsIds[scoresR[i].Index].Value.UnsafeString()
+			idF, idR := testsuite.IdName(sForward.DocumentsIds[scoresF[i].Index]), testsuite.IdName(sReverse.DocumentsIds[scoresR[i].Index])
 			assertions.Equal(idF, idR)
 			assertions.InDelta(scoresF[i].Value, scoresR[i].Value, 1e-5)
 		}

@@ -132,6 +132,7 @@
 <h2 id="d">D</h2>
 <ul>
 <li>data races, <a href="maintainers/architecture.html#concurrency">Architecture</a></li>
+<li>database/sql, <a href="indexing/ids.html#database">Document ids</a></li>
 <li>date ranges, <a href="indexing/dates.html#queries">Dates and durations</a></li>
 <li>dates, <a href="indexing/dates.html">Dates and durations</a></li>
 <li>day, whole, <a href="indexing/dates.html#queries">Dates and durations</a></li>
@@ -155,12 +156,14 @@
 <li>docs.css, <a href="maintainers/writing-docs.html#assets">Writing documentation</a></li>
 <li>docs.js, <a href="maintainers/writing-docs.html#assets">Writing documentation</a></li>
 <li>document, <a href="start/concepts.html#documents">How it works</a></li>
-<li>document id, <a href="start/concepts.html#documents">How it works</a></li>
+<li>document id, <a href="start/concepts.html#documents">How it works</a>, <a href="indexing/ids.html">Document ids</a></li>
+<li>document ids, inside, <a href="maintainers/storage.html#ids">Inside the file</a></li>
 <li>document, describing a, <a href="indexing/fields.html#describe">Fields</a></li>
 <li>documentation, contributing to, <a href="maintainers/writing-docs.html">Writing documentation</a></li>
 <li>dorks, <a href="searching/query-language.html">Query language</a></li>
 <li>dorks, package, <a href="reference/dorks.html">Package dorks</a></li>
 <li>downgrading, <a href="operating/reliability.html#versions">Reliability</a></li>
+<li>duplicates, <a href="indexing/ids.html#unique">Document ids</a></li>
 <li>durability, <a href="operating/reliability.html">Reliability</a></li>
 <li>durability, inside, <a href="maintainers/merging.html#durability">Inside merging</a></li>
 <li>DurationField, <a href="indexing/dates.html">Dates and durations</a></li>
@@ -283,6 +286,7 @@
 <section>
 <h2 id="i">I</h2>
 <ul>
+<li>ids, <a href="indexing/ids.html">Document ids</a></li>
 <li>ids, of the results, <a href="searching/reader.html#results">Reader</a></li>
 <li>ignored conditions, <a href="searching/query-language.html#empty">Query language</a></li>
 <li>index, size of, <a href="operating/memory.html#size">Memory and disk</a></li>
@@ -290,6 +294,7 @@
 <li>indexing, inside, <a href="maintainers/building.html">Inside indexing</a></li>
 <li>indexing, speed of, <a href="operating/performance.html#indexing">Performance</a></li>
 <li>installation, <a href="start/install.html">Installation</a></li>
+<li>integer keys, <a href="indexing/ids.html#numbers">Document ids</a></li>
 <li>IntegerField, <a href="indexing/numbers.html">Numbers</a></li>
 <li>integers, <a href="indexing/numbers.html">Numbers</a></li>
 <li>interfaces, there are none, <a href="maintainers/style.html">Code style</a></li>
@@ -305,6 +310,7 @@
 <section>
 <h2 id="k">K</h2>
 <ul>
+<li>keys, of documents, <a href="indexing/ids.html">Document ids</a></li>
 <li>keyword field, <a href="indexing/keywords.html">Keywords</a></li>
 <li>KeywordField, <a href="indexing/keywords.html">Keywords</a></li>
 <li>kill -9, <a href="operating/reliability.html#crashes">Reliability</a></li>
@@ -447,6 +453,7 @@
 <li>positions, in the file, <a href="reference/file-format.html#positions">File format</a></li>
 <li>positions, merging, <a href="maintainers/merging.html#positions">Inside merging</a></li>
 <li>PositionsOf, <a href="indexing/positions.html#read">Positions</a></li>
+<li>PostgreSQL, <a href="indexing/ids.html#database">Document ids</a></li>
 <li>posting list, <a href="start/concepts.html#terms">How it works</a></li>
 <li>posting lists, combining, <a href="start/concepts.html#search">How it works</a></li>
 <li>PostingLists, <a href="reference/storage.html#posting-lists">Package storage</a></li>
@@ -457,6 +464,7 @@
 <li>prefix search, while typing, <a href="recipes/autocomplete.html">Autocomplete</a></li>
 <li>prefixes, indexing them, <a href="analysis/custom.html#prefixes">Your own tokenizer</a></li>
 <li>prepared queries, <a href="searching/queries-in-code.html#compile">Queries in code</a></li>
+<li>primary key, <a href="indexing/ids.html">Document ids</a></li>
 <li>principles, <a href="maintainers/index.html#principles">For maintainers</a></li>
 <li>problems, <a href="operating/troubleshooting.html">Troubleshooting</a></li>
 <li>processes, several, <a href="recipes/service.html#processes">A search service</a></li>
@@ -509,6 +517,7 @@
 <li>reload, <a href="recipes/service.html">A search service</a>, <a href="recipes/service.html#reload">A search service</a></li>
 <li>rename, <a href="maintainers/merging.html#durability">Inside merging</a></li>
 <li>reopening an index, <a href="searching/reader.html#reset">Reader</a></li>
+<li>repeated ids, <a href="indexing/ids.html#unique">Document ids</a></li>
 <li>reporting a bug, <a href="operating/troubleshooting.html#report">Troubleshooting</a></li>
 <li>required words, <a href="searching/query-language.html#conditions">Query language</a></li>
 <li>requirements, <a href="start/install.html">Installation</a></li>
@@ -578,6 +587,8 @@
 <li>Storage, <a href="reference/storage.html#storage">Package storage</a></li>
 <li>storage, inside, <a href="maintainers/storage.html">Inside the file</a></li>
 <li>storage, package, <a href="reference/storage.html">Package storage</a></li>
+<li>string ids, <a href="indexing/ids.html#text">Document ids</a></li>
+<li>string ids, moving from, <a href="start/install.html#from-v2-0">Installation</a></li>
 <li>style, of the documentation, <a href="maintainers/writing-docs.html#voice">Writing documentation</a></li>
 <li>suggestions, <a href="recipes/autocomplete.html">Autocomplete</a></li>
 <li>SVG, <a href="maintainers/writing-docs.html#diagrams">Writing documentation</a></li>
@@ -600,6 +611,7 @@
 <li>tests, writing, <a href="maintainers/testing.html#write">Testing</a></li>
 <li>text analysis, <a href="analysis/tokenizers.html">Tokenizers</a></li>
 <li>text field, <a href="indexing/text.html">Text</a></li>
+<li>text keys, <a href="indexing/ids.html#text">Document ids</a></li>
 <li>text, must not change, <a href="indexing/text.html#aliasing">Text</a></li>
 <li>TextField, <a href="indexing/text.html">Text</a></li>
 <li>TextField, inside, <a href="maintainers/building.html#terms">Inside indexing</a></li>
@@ -637,16 +649,21 @@
 <li>unsafe, <a href="maintainers/storage.html">Inside the file</a></li>
 <li>UnsignedIntegerField, <a href="indexing/numbers.html">Numbers</a></li>
 <li>updates, <a href="indexing/updates.html">Updates and deletes</a></li>
-<li>upgrading, <a href="start/install.html#from-v1">Installation</a></li>
+<li>upgrading, <a href="start/install.html#from-v2-0">Installation</a></li>
 <li>URLs, as keywords, <a href="indexing/keywords.html#long">Keywords</a></li>
 <li>user input, <a href="searching/user-input.html">Search boxes</a></li>
 <li>UTC, <a href="indexing/dates.html#time-zones">Dates and durations</a></li>
+<li>UUID, <a href="indexing/ids.html">Document ids</a></li>
+<li>uuid, package, <a href="indexing/ids.html">Document ids</a></li>
+<li>uuid.New, <a href="indexing/ids.html#new">Document ids</a></li>
+<li>uuid.NewV7, <a href="indexing/ids.html#new">Document ids</a></li>
 </ul>
 </section>
 <section>
 <h2 id="v">V</h2>
 <ul>
 <li>v1, moving from, <a href="start/install.html#from-v1">Installation</a></li>
+<li>v2.0, moving from, <a href="start/install.html#from-v2-0">Installation</a></li>
 <li>v3, <a href="maintainers/releases.html#major">Commits and releases</a></li>
 <li>Verify, <a href="operating/reliability.html#verify">Reliability</a></li>
 <li>Verify, inside, <a href="maintainers/storage.html#verify">Inside the file</a></li>

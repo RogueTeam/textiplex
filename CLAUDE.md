@@ -24,6 +24,9 @@ Settled decisions. Do not undo them as part of something else:
 - **Files are immutable.** No updates, no deletes, nothing rewritten in place.
 - **Fixed-size records mapped as Go slices.** Nothing is decoded on load and
   nothing is compressed: the filesystem does that (btrfs with zstd).
+- **Document ids are UUIDs**, `uuid.UUID` of the standard library, directly: in
+  `Document`, in the file and in the results. No type around it, and no other kind of
+  id. Whoever has another kind of key turns it into one (`docs/indexing/ids.html`).
 - **No stored fields.** Queries return document ids and nothing else.
 - **One segment to read.** `Reader.Reset` refuses a directory with more.
 - **No interfaces, no abstraction layers.** See [Coding style](#coding-style).
@@ -99,8 +102,8 @@ Imports only go down:
    unique tokens sorted by bytes with their frequencies, and the length in tokens.
    Token values usually **alias the text** they come from, so the text must not
    change until the batch is written. It returns the size in memory.
-2. `Batch.Insert` collects documents and adds up `Size`, for the caller to decide
-   when to flush.
+2. `Batch.Insert` collects documents with their ids and adds up `Size`, for the
+   caller to decide when to flush. Nothing checks that an id is not repeated.
 3. `Writer.Batch` runs `Storage.BuildFrom` and `SaveToNew` as `%016X.seg`. It is
    safe to call from several goroutines; each call is one segment.
 4. `BuildFrom` keeps a btree per field from token to frequencies. Once every
@@ -136,13 +139,15 @@ Imports only go down:
      than ranking. In a damaged one the ranking ends where something does not fit,
      with a `recover`. A storage that was never in a file still panics: it is a bug.
 4. `ResolveScores` sorts best first, ties by document index.
-5. `Reader.Query` yields a copy of each id, lazily.
+5. `Reader.Query` yields the ids, lazily.
 
 ### The file
 
-In order: header, document ids, token frequencies, positions (version 3), one
+In order: header, document ids, token frequencies, positions (if there are any), one
 block per field (header, document lengths, tokens), posting lists, footer.
 
+- `Storage.DocumentsIds` is a `[]uuid.UUID` over the file. The place of a document in
+  it is its index in all the other tables.
 - `Token.FrequenciesIndex` and `FrequencyCount` are a range of the token
   frequencies, one per document, ascending. `Token.PostingListIndex` is a roaring
   bitmap with the same documents.
@@ -151,15 +156,18 @@ block per field (header, document lengths, tokens), posting lists, footer.
   `Storage.PositionsOf` adds up the rest.
 - `positions` and `offsets` are separate tables because scoring only needs one.
 
-To change the format: add a `VersionV*` constant, keep reading every older
-version, write the new version **only when the file uses what it adds**, extend
+To change the format: add a `VersionV*` constant, keep reading every version since
+`VersionV4`, write the new version **only when the file uses what it adds**, extend
 `Verify` and the fuzz seeds, and update both READMEs and `docs/reference/file-format.html`.
 Every table has a fixed stride and is mapped with `mapSlice`, which checks it fits.
 Never trust a count, an index or an offset that comes from a file.
 
 No change is too small for a new version. Before v1.9.0 the format changed several
-times and the number did not: those files say version 1 too, cannot be told from
-damaged ones, and `Load` rejects them with `ErrCorrupt`.
+times and the number did not, so those files could not be told from damaged ones.
+
+Version 4 was a new start. The ids of the ones before it, 0 to 2 in the file, were text
+in 136 bytes, which cannot become UUIDs: `Load` rejects them with
+`ErrUnsupportedVersion`.
 
 ### Crash safety
 
@@ -197,11 +205,10 @@ change to `writer.go`, `atomic.go` or `merge.go`.
   without.
 - Fuzzy terms are off until `LevenshteinMaxK` is set.
 - Index and query analyze a field with the same tokenizer. It is the caller's job.
-- Tokens over 128 bytes are cut. Document ids over 128 bytes are an error.
+- Tokens over 128 bytes are cut.
 - Anything wrong with the contents of a file is an error wrapping `ErrCorrupt`. A
   query over a damaged file loses results, it does not panic.
-- An index without positions is, byte for byte, the version 2 file it was before
-  they existed.
+- An index without positions has none of their tables in the file.
 
 ## Coding style
 
@@ -255,12 +262,12 @@ The hard limits:
 
    | Benchmark | allocs/op | B/op |
    |---|---|---|
-   | `BuildFrom`, 1M documents | 21.24M | 1.70 GB |
+   | `BuildFrom`, 1M documents | 21.24M | 1.58 GB |
    | `Merge`, 2 × 500K | 15.00M | 0.96 GB |
    | `LoadBytes` | 8 | 2.1 KB |
    | `SearchSelective` | 38 | 824 B |
    | `SearchShould` | 65 | 36 KB |
-   | `ReaderQueryString/selective` | 126 | 8.2 KB |
+   | `ReaderQueryString/selective` | 125 | 8.3 KB |
 
 3. **`Load` does not read the data.** It maps the file, slices it, walks the fields
    and adds up the lengths of the posting lists. Those 16 bytes per token are the
@@ -277,7 +284,7 @@ The hard limits:
    | `DocumentLengthEntry` | 8 | `FieldDefinition` | 48 |
    | `PositionBlock` (per 64) | 16 | `tokenizer.Token` | 32 |
    | `Token` | 160 | `query.Score` | 8 |
-   | `DocumentId` | 136 | | |
+   | `uuid.UUID` | 16 | `Document` | 40 |
 
    Look for padding before adding: `tokenizer.Token.Offset` was free.
 7. **Hot loops do not call through anything**: no closures, no interfaces, no maps,
@@ -287,12 +294,15 @@ The hard limits:
 
 Compare against the tree before your change, on the same machine, with the same
 benchmark. The benchmark files only use old APIs on purpose, so they can be copied
-to an older tree (to one of v1, after `sed 's#textiplex/v2#textiplex#'`).
+to an older tree. Before v2.1 the ids were text: that is the only thing to change in
+them, and in one of v1 also `sed 's#textiplex/v2#textiplex#'`.
 `text_bench_test.go` is the one with real-looking text; it also reports the size of
 the index and the peak resident memory. `text_positions_bench_test.go` runs the same
 with positions, `HeavyWriterWithPositions` included.
 
-- Interleave the runs of both trees and compare medians. One run proves nothing.
+- Interleave the runs of both trees and compare medians. One run proves nothing. On
+  the laptop of the README, some benchmarks of less than 50 µs changed by up to 30%
+  between two runs of the same code.
 - **Code alignment moves benchmarks by 5 to 13%, searches included.** Linking
   anything new can shift unrelated functions by 32 bytes. Before believing a
   difference that size, measure both trees again with a small function linked early
@@ -326,7 +336,9 @@ because nothing in the file is compressed and a term takes at least 176 bytes.
   `searcher_phrase_test.go` against every combination of positions, and
   `TestBM25MatchesFormula` every copy of the hot loop against the formula.
 - `testsuite` has what most tests need: `MakeDoc`, `MakeField`, `MakeToken`,
-  `RoundTrip`, `RunQuery`, `TempFilename`. Look there before writing another.
+  `RoundTrip`, `RunQuery`, `TempFilename`. Look there before writing another. Tests
+  tell their documents apart by a name of up to 16 bytes: `MakeId` makes the id of it,
+  and `IdName` gets it back.
 - Something new in `storage` is tested built, saved, loaded, saved again and merged
   in a chain, and with damaged data. Something new in a query is tested through
   `Reader.QueryString` too.
@@ -426,6 +438,8 @@ adjectives.
 - What breaks a program ends with a paragraph `BREAKING CHANGE: ...`, which makes a
   major version. In Go that also changes the import path: `go.mod`, every import,
   the `go.mod` of `bench/textiplex` and `bench/bluge_fork`, the README and `docs/`.
+  v2.1.0 changed the ids of the documents in a minor version, decided on purpose
+  because there were very few users. It is not a precedent.
 - Pushing to `dev` tags a version and pushing to `main` releases it. Pushing anywhere
   runs the tests.
 - The version comes from the last commit of the push only. Push one commit at a time.
@@ -433,7 +447,7 @@ adjectives.
 
 ## Known issues
 
-As of 2.0.0. All of them come from before. Remove each one with its fix.
+As of 2.1.0. All of them come from before. Remove each one with its fix.
 
 - `BM25Score` also adds the points of the queries joined with `&!`. In
   `fox &! +lake +big`, a document with *fox* and *lake* is not excluded, and it ranks

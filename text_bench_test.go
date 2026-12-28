@@ -80,7 +80,7 @@ func writeTextIndex(b *testing.B, writer *textiplex.Writer, docs [][]byte, textF
 		for i := segment * perSegment; i < (segment+1)*perSegment; i++ {
 			field := fieldPool.Get()
 			size := textField(field, tokenPool, "body", docs[i], en.Tokenizer)
-			batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(fmt.Appendf(nil, "doc-%06d", i))}, size, field)
+			batch.Insert(testsuite.MakeId(fmt.Appendf(nil, "doc-%06d", i)), size, field)
 		}
 		if err := writer.Batch(batch); err != nil {
 			b.Fatal(err)

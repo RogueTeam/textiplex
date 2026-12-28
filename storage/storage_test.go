@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 	"unsafe"
+	"uuid"
 
 	"github.com/RoaringBitmap/roaring/v2"
 	"github.com/RogueTeam/textiplex/v2/storage"
@@ -76,7 +77,7 @@ func TestBuildFrom(t *testing.T) {
 			for i, wantID := range tc.wantDocIDs {
 				t.Run(wantID, func(t *testing.T) {
 					assertions := assert.New(t)
-					assertions.Equal(wantID, s.DocumentsIds[i].Value.UnsafeString(), "document id doesn't match")
+					assertions.Equal(wantID, testsuite.IdName(s.DocumentsIds[i]), "document id doesn't match")
 				})
 			}
 		})
@@ -525,12 +526,16 @@ func TestLoadBytesErrors(t *testing.T) {
 		wantErr string
 	}
 
-	header := func(mutate func(h *storage.Header)) []byte {
-		h := storage.Header{Magic: storage.MagicNumber, Version: storage.VersionV1}
-		mutate(&h)
-		return append([]byte(nil), unsafe.Slice((*byte)(unsafe.Pointer(&h)), storage.HeaderSize)...)
+	// A file with a header, some zeros and a footer
+	file := func(h storage.Header, zeros int) []byte {
+		h.Magic, h.Version = storage.MagicNumber, storage.CurrentVersion
+		footer := storage.Footer{Magic: storage.FooterMagic}
+		return slices.Concat(
+			unsafe.Slice((*byte)(unsafe.Pointer(&h)), storage.HeaderSize),
+			make([]byte, zeros),
+			unsafe.Slice((*byte)(unsafe.Pointer(&footer)), storage.FooterSize),
+		)
 	}
-	withPadding := func(b []byte, n int) []byte { return append(b, make([]byte, n)...) }
 
 	tests := []Test{
 		{
@@ -549,19 +554,39 @@ func TestLoadBytesErrors(t *testing.T) {
 			wantErr: "bad magic number",
 		},
 		{
-			name:    "v2 without footer",
-			buf:     withPadding(header(func(h *storage.Header) { h.Version = storage.VersionV2 }), 64),
+			name:    "without footer",
+			buf:     append(file(storage.Header{}, 0), 0),
 			wantErr: "footer missing",
 		},
 		{
+			name:    "header alone",
+			buf:     file(storage.Header{}, 0)[:storage.HeaderSize],
+			wantErr: "too small",
+		},
+		{
 			name:    "field count larger than the file",
-			buf:     withPadding(header(func(h *storage.Header) { h.FieldCount = 1 << 34 }), 1),
+			buf:     file(storage.Header{FieldCount: 1 << 34}, 1),
 			wantErr: "fields but only",
 		},
 		{
 			name:    "token frequency count overflowing the size check",
-			buf:     withPadding(header(func(h *storage.Header) { h.TotalTokenFrequencies = 1<<61 + 1 }), 64),
+			buf:     file(storage.Header{TotalTokenFrequencies: 1<<61 + 1}, 64),
 			wantErr: "token frequencies",
+		},
+		{
+			name:    "document count larger than the file",
+			buf:     file(storage.Header{TotalDocuments: 5}, 4*int(storage.DocumentIdSize)),
+			wantErr: "document ids",
+		},
+		{
+			name:    "position count larger than the file",
+			buf:     file(storage.Header{TotalPositions: 1 << 62}, 64),
+			wantErr: "positions",
+		},
+		{
+			name:    "bytes that belong to no table",
+			buf:     file(storage.Header{TotalDocuments: 1}, int(storage.DocumentIdSize)+8),
+			wantErr: "unexpected bytes",
 		},
 	}
 
@@ -609,7 +634,7 @@ func TestPostingListWithoutRuns(t *testing.T) {
 				document += 1 << 16
 			}
 			s := storage.Storage{
-				DocumentsIds:     make([]storage.DocumentId, documents),
+				DocumentsIds:     make([]uuid.UUID, documents),
 				TokenFrequencies: storage.TokenFrequencies{{DocumentIndex: document, Frequency: 1}},
 				PostingLists: storage.PostingLists{
 					Reference:     list,

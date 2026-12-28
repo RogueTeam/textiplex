@@ -30,7 +30,7 @@ if err != nil {
 	return
 }
 for id := range ids {
-	fmt.Printf("%s\n", id)
+	fmt.Println(books[id].Name)
 }
 // END</pre>
 <pre data-output="reader">harbor
@@ -45,7 +45,7 @@ runner</pre>
 	"github.com/zeebo/xxh3"
 )</pre>
 </details>
-<p><code>directory</code> and <code>libraryTokenizers</code> are the ones of <a href="sample-library.html">the sample library</a>, which all the queries of this section search.</p>
+<p><code>directory</code>, <code>libraryTokenizers</code> and <code>books</code> are the ones of <a href="sample-library.html">the sample library</a>, which all the queries of this section search. <code>books</code> finds a book by its id. In your program it is a query to the database.</p>
 
 <h2 id="fields">Fields</h2>
 <table>
@@ -91,7 +91,7 @@ var tokenizers = map[uint64]tokenizer.Tokenizer{
 <p>The <a href="../indexing/fields.html#kinds">table of fields</a> has the tokenizer of each constructor.</p>
 
 <h2 id="search">Search</h2>
-<pre data-lang="go">QueryString(skip uint, field SortField, reverse bool, qstr string) (docIds iter.Seq[[]byte], err error)</pre>
+<pre data-lang="go">QueryString(skip uint, field SortField, reverse bool, qstr string) (docIds iter.Seq[uuid.UUID], err error)</pre>
 <table>
 <thead>
 <tr>
@@ -121,11 +121,11 @@ var tokenizers = map[uint64]tokenizer.Tokenizer{
 <p>The error is almost always a query that does not parse. The other one is a reader that is not open.</p>
 
 <h2 id="results" data-index="results; iterator; ids, of the results">Results</h2>
-<p>The results are an iterator of ids:</p>
+<p>The results are an iterator of <a href="../indexing/ids.html">ids</a>, each one a <code>uuid.UUID</code>:</p>
 <ul>
 <li><strong>Nothing runs until you range over it.</strong> The search happens at that moment, and it happens again if you range twice.</li>
 <li><strong>Stop when you have enough.</strong> All the matches are ranked, but an id is only read if you take it.</li>
-<li><strong>Each id is a copy.</strong> You can keep it, and also change it.</li>
+<li><strong>Each id is a value</strong>, like a number. You can keep it as long as you want, and it does not ask for memory.</li>
 <li><strong>There is no score.</strong> If you need it, <a href="queries-in-code.html#scores">build the search in code</a>.</li>
 </ul>
 <p>To have them in a slice:</p>
@@ -134,7 +134,7 @@ if err != nil {
 	fmt.Println(err)
 	return
 }
-all := slices.Collect(ids) // every id is a copy, safe to keep
+all := slices.Collect(ids) // a []uuid.UUID
 fmt.Println(len(all), "novels")
 // END</pre>
 

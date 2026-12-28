@@ -11,6 +11,7 @@ import (
 	"github.com/RogueTeam/textiplex/v2/fields"
 	"github.com/RogueTeam/textiplex/v2/pool"
 	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/testsuite"
 	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
 	"github.com/zeebo/xxh3"
 )
@@ -48,7 +49,7 @@ func fuzzSeedIndex(tb testing.TB, positions bool) []byte {
 			textField(text, tokenPool, "text", fmt.Appendf(nil, "alpha beta x%d gamma alpha y%d beta alpha", i, i%3), en.Tokenizer)
 			defs = append(defs, text)
 		}
-		docs = append(docs, &storage.Document{Id: storage.DocumentId{Value: storage.RawValueFrom(fmt.Sprintf("doc-%02d", i))}, Fields: defs})
+		docs = append(docs, &storage.Document{Id: testsuite.MakeId(fmt.Sprintf("doc-%02d", i)), Fields: defs})
 	}
 	path := filepath.Join(tb.TempDir(), "seed.seg")
 	saveIndex(tb, path, docs...)
@@ -120,7 +121,7 @@ func exerciseIndex(t *testing.T, dir string, good *storage.Storage) {
 	_ = s.SaveTo(filepath.Join(out, "resaved.seg"))
 }
 
-// FuzzCorruptIndex mutates a valid index file (every format version) and runs
+// FuzzCorruptIndex mutates a valid index file (every kind of it) and runs
 // every read path over it. A damaged index may be rejected or return wrong
 // results, but must never panic or crash the process.
 //
@@ -128,7 +129,6 @@ func exerciseIndex(t *testing.T, dir string, good *storage.Storage) {
 func FuzzCorruptIndex(f *testing.F) {
 	seed := fuzzSeedIndex(f, false)
 	f.Add(seed)
-	f.Add(toV1(seed))
 	f.Add(fuzzSeedIndex(f, true))
 
 	goodPath := filepath.Join(f.TempDir(), "good.seg")

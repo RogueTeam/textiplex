@@ -102,7 +102,8 @@ func ValueScore(s *query.Searcher, ctx *query.QueryContext, field uint64, weight
 	reader.Searcher.BM25Score(&amp;ctx, queries)
 	ValueScore(reader.Searcher, &amp;ctx, xxh3.HashString("floor"), weight)
 	for _, score := range reader.Searcher.ResolveScores(&amp;ctx, false) {
-		fmt.Printf("%s %.2f  ", reader.Storage.DocumentsIds[score.Index].Value.Bytes(), score.Value)
+		id := reader.Storage.DocumentsIds[score.Index]
+		fmt.Printf("%s %.2f  ", books[id].Name, score.Value)
 	}
 	fmt.Println()
 }

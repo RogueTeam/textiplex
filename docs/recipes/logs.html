@@ -17,8 +17,9 @@
 
 <h2 id="write">Write each day</h2>
 <pre data-example="Event">type Event struct {
-	ID, Level, Service, Message string
-	At                          time.Time
+	ID                      uuid.UUID
+	Level, Service, Message string
+	At                      time.Time
 }</pre>
 <pre data-example="func:writeDay">// writeDay writes the events of one day as an index of its own, like
 // logs/2024-05-01.
@@ -36,7 +37,7 @@ func writeDay(root string, day time.Time, events []Event) (err error) {
 		size += fields.KeywordField(service, tokens, "service", []byte(event.Service))
 		size += fields.TextField(message, tokens, "message", []byte(event.Message), en.Tokenizer)
 		size += fields.TimeField(at, tokens, "at", event.At.Truncate(time.Second))
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(event.ID)}, size, level, service, message, at)
+		batch.Insert(event.ID, size, level, service, message, at)
 	}
 	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: os.TempDir()}
 	if err = writer.Batch(batch); err != nil {
@@ -52,7 +53,7 @@ func writeDay(root string, day time.Time, events []Event) (err error) {
 <h2 id="read">The most recent first</h2>
 <pre data-example="func:latest">// latest returns the last events that a query finds, the most recent first. It
 // opens the days from the last one back, and stops when it has enough.
-func latest(root, text string, most int) (ids []string, err error) {
+func latest(root, text string, most int) (ids []uuid.UUID, err error) {
 	days, err := os.ReadDir(root) // sorted by name, which is by date
 	if err != nil {
 		return nil, err
@@ -75,7 +76,7 @@ func latest(root, text string, most int) (ids []string, err error) {
 				if len(ids) == most {
 					break
 				}
-				ids = append(ids, string(id))
+				ids = append(ids, id)
 			}
 		}
 		reader.Close()
@@ -85,13 +86,32 @@ func latest(root, text string, most int) (ids []string, err error) {
 	}
 	return ids, nil
 }</pre>
-<pre data-example="logs">fmt.Println(latest(root, "+level:error", 2))
-fmt.Println(latest(root, "+service:billing +bank", 10))
-fmt.Println(latest(root, `+at:&gt;="2024-05-02T10:00:00Z"`, 10))
+<pre data-example="logs">for _, search := range []string{
+	"+level:error",
+	"+service:billing +bank",
+	`+at:&gt;="2024-05-02T10:00:00Z"`,
+} {
+	ids, err := latest(root, search, 2)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(search)
+	for _, id := range ids {
+		event := events[id] // wherever you keep them
+		fmt.Println("  ", event.At.Format("Jan 2 15:04"), event.Service, event.Message)
+	}
+}
 // END</pre>
-<pre data-output="logs">[b2 b1] &lt;nil&gt;
-[b3 b2 a1] &lt;nil&gt;
-[b3 b2] &lt;nil&gt;</pre>
+<pre data-output="logs">+level:error
+   May 2 12:00 billing timeout talking to the bank
+   May 2 08:00 search index not found
++service:billing +bank
+   May 2 15:00 billing slow answer from the bank
+   May 2 12:00 billing timeout talking to the bank
++at:&gt;="2024-05-02T10:00:00Z"
+   May 2 15:00 billing slow answer from the bank
+   May 2 12:00 billing timeout talking to the bank</pre>
 <ul>
 <li>The results of a day are <a href="../searching/sorting.html">sorted by time</a>, reversed. The days are visited from the last one, so everything comes out in order.</li>
 <li>It stops as soon as it has enough. The last errors are almost always in today's index, and the rest is not even opened.</li>
@@ -107,15 +127,17 @@ fmt.Println(latest(root, `+at:&gt;="2024-05-02T10:00:00Z"`, 10))
 <ul>
 <li><strong>Keywords for what you filter by:</strong> level, service, host, status, the id of the request.</li>
 <li><strong>Text for the message.</strong> If you search for identifiers inside of it, remember that <a href="../analysis/tokenizers.html#rules">the tokenizer cuts them</a>: <code>user-4821</code> is two words. In quotes, <code>"user-4821"</code> looks for both.</li>
-<li><strong>No field for what you only show.</strong> The complete event stays wherever you keep it, and the index has its id. The position of the line in a file makes a good one.</li>
+<li><strong>No field for what you only show.</strong> The complete event stays wherever you keep it, and the index has its id. If they are lines of a file, the place of the line makes a good one, <a href="../indexing/ids.html#numbers">as a number</a>.</li>
 </ul>
 <details>
 <summary>Imports of the examples on this page</summary>
 <pre data-lang="go">import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"time"
+	"uuid"
 	"github.com/RogueTeam/textiplex/v2"
 	"github.com/RogueTeam/textiplex/v2/fields"
 	"github.com/RogueTeam/textiplex/v2/pool"

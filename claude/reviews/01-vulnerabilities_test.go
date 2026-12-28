@@ -19,10 +19,12 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+	"uuid"
 
 	"github.com/RogueTeam/textiplex/v2"
 	"github.com/RogueTeam/textiplex/v2/fields"
 	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/testsuite"
 	"github.com/RogueTeam/textiplex/v2/tokenizer"
 	"github.com/RogueTeam/textiplex/v2/tokenizer/keyword"
 	"github.com/zeebo/xxh3"
@@ -78,7 +80,7 @@ func mkDoc(id string, tokens ...string) *storage.Document {
 	for _, tk := range tokens {
 		fd.Tokens = append(fd.Tokens, &storage.TokenDefinition{Value: []byte(tk), Frequency: 1})
 	}
-	return &storage.Document{Id: storage.DocumentId{Value: storage.RawValueFrom(id)}, Fields: []*storage.FieldDefinition{fd}}
+	return &storage.Document{Id: testsuite.MakeId(id), Fields: []*storage.FieldDefinition{fd}}
 }
 
 func manyDocs(prefix string, n int, tokens ...string) (docs []*storage.Document) {
@@ -122,7 +124,7 @@ func query(t *testing.T, r *textiplex.Reader, q string) (ids []string) {
 		t.Fatalf("QueryString(%q): %v", q, err)
 	}
 	for id := range seq {
-		ids = append(ids, string(id))
+		ids = append(ids, testsuite.IdName(id))
 	}
 	return ids
 }
@@ -176,11 +178,12 @@ func setFileSizeLimit(t *testing.T, limit uint64) {
 	}
 }
 
-// toV1 rewrites a version 2 file as the original version 1 format: version
-// field 0, no footer.
-func toV1(data []byte) []byte {
-	out := append([]byte(nil), data[:len(data)-int(storage.FooterSize)]...)
-	binary.NativeEndian.PutUint16(out[8:], storage.VersionV1)
+// withChecksum returns the file with the checksum of what it has now, as if it had
+// been written like that.
+func withChecksum(data []byte) []byte {
+	out := append([]byte(nil), data...)
+	footer := out[len(out)-int(storage.FooterSize):]
+	binary.NativeEndian.PutUint64(footer, xxh3.Hash(out[:len(out)-len(footer)]))
 	return out
 }
 
@@ -205,7 +208,7 @@ func TestRegression_WriterRestartKeepsExistingSegments(t *testing.T) {
 
 	// process restarts, same directory
 	w2 := &textiplex.Writer{Directory: dir, TemporaryDirectory: tmp}
-	if err := w2.Batch(mkBatch(manyDocs("second-run", 5, "beta")...)); err != nil {
+	if err := w2.Batch(mkBatch(manyDocs("second", 5, "beta")...)); err != nil {
 		t.Fatal(err)
 	}
 	if err := w2.Merge(); err != nil {
@@ -429,7 +432,7 @@ func TestRegression_SaveToOverMappedFile(t *testing.T) {
 		}
 		err := s.SaveTo(path)
 		fmt.Printf("RESULT SaveTo err=%v\n", err)
-		fmt.Printf("RESULT old mapping still readable: %s\n", s.DocumentsIds[len(s.DocumentsIds)-1].Value.UnsafeString())
+		fmt.Printf("RESULT old mapping still readable: %s\n", testsuite.IdName(s.DocumentsIds[len(s.DocumentsIds)-1]))
 		s.Close()
 		var again storage.Storage
 		lerr := again.Load(path)
@@ -453,14 +456,14 @@ func TestRegression_DocIdsSurviveClose(t *testing.T) {
 			t.Fatal(err)
 		}
 		seq, _ := r.QueryString(0, textiplex.SortFieldBM25, false, "+tag:alpha")
-		var kept [][]byte
+		var kept []uuid.UUID
 		for id := range seq {
 			kept = append(kept, id)
 			if len(kept) == 3 {
 				_ = r.Close() // closing from inside the loop must neither deadlock nor crash
 			}
 		}
-		fmt.Printf("RESULT kept=%d first=%s\n", len(kept), kept[0])
+		fmt.Printf("RESULT kept=%d first=%s\n", len(kept), testsuite.IdName(kept[0]))
 		return
 	}
 	dir := t.TempDir()
@@ -495,8 +498,8 @@ func TestRegression_ConcurrentQueriesAndReset(t *testing.T) {
 						continue // closed between Reset calls
 					}
 					for id := range seq {
-						if !strings.HasPrefix(string(id), "doc-") {
-							panic("bad id " + string(id))
+						if !strings.HasPrefix(testsuite.IdName(id), "doc-") {
+							panic("bad id " + id.String())
 						}
 						n++
 					}
@@ -530,10 +533,10 @@ func TestRegression_FailedLoadLeavesStorageEmpty(t *testing.T) {
 	full := filepath.Join(dir, "full.bin")
 	saveIndex(t, full, manyDocs("doc", 100, "alpha")...)
 	data, _ := os.ReadFile(full)
-	// Keep header + doc ids + token freqs, drop the field blocks (and footer).
-	cut := int(storage.HeaderSize) + 100*int(storage.DocumentIdSize) + 100*int(storage.TokenFrequencyEntrySize) + 1
+	// The doc ids and the token freqs fit, and then the fields do not.
+	binary.NativeEndian.PutUint64(data[unsafe.Offsetof(storage.Header{}.FieldCount):], 1<<34)
 	broken := filepath.Join(dir, "broken.bin")
-	os.WriteFile(broken, toV1(data)[:cut], 0o600)
+	os.WriteFile(broken, data, 0o600)
 
 	var s storage.Storage
 	err := s.Load(broken)
@@ -547,16 +550,16 @@ func TestRegression_FailedLoadLeavesStorageEmpty(t *testing.T) {
 
 // ----------------------------------------------- 3. untrusted index files ---
 
-func craftHeader(totalDocs uint32, fieldCount, totalPL, plDataSize, totalTF uint64) []byte {
-	h := storage.Header{
-		Magic: storage.MagicNumber, Version: storage.VersionV1, TotalDocuments: totalDocs,
-		FieldCount: fieldCount, TotalPostingLists: totalPL, TotalPostingListsDataSize: plDataSize,
-		TotalTokenFrequencies: totalTF,
-	}
-	return append([]byte(nil), unsafe.Slice((*byte)(unsafe.Pointer(&h)), unsafe.Sizeof(h))...)
+// craftFile is a file with a header, some zeros and a footer.
+func craftFile(h storage.Header, zeros int) []byte {
+	h.Magic, h.Version = storage.MagicNumber, storage.CurrentVersion
+	footer := storage.Footer{Magic: storage.FooterMagic}
+	data := append([]byte(nil), unsafe.Slice((*byte)(unsafe.Pointer(&h)), unsafe.Sizeof(h))...)
+	data = append(data, make([]byte, zeros)...)
+	return append(data, unsafe.Slice((*byte)(unsafe.Pointer(&footer)), unsafe.Sizeof(footer))...)
 }
 
-// Was: a 57-byte file claiming 2^34 fields made Load allocate until the
+// Was: a tiny file claiming 2^34 fields made Load allocate until the
 // runtime aborted with a fatal out-of-memory error.
 func TestRegression_TinyFileHugeFieldCount(t *testing.T) {
 	if isChild() {
@@ -568,7 +571,7 @@ func TestRegression_TinyFileHugeFieldCount(t *testing.T) {
 		return
 	}
 	file := filepath.Join(t.TempDir(), "evil.bin")
-	os.WriteFile(file, append(craftHeader(0, 1<<34, 0, 0, 0), 0), 0o600)
+	os.WriteFile(file, craftFile(storage.Header{FieldCount: 1 << 34}, 1), 0o600)
 	out, ee := runChild(t, t.Name(), "POC_FILE="+file)
 	requireChildOK(t, out, ee, "RESULT corrupt=true")
 }
@@ -588,7 +591,7 @@ func currentVmSize() uint64 {
 // Was: wrapping size multiplications made Load panic.
 func TestRegression_OverflowingCountsAreErrors(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "evil.bin")
-	os.WriteFile(file, append(craftHeader(0, 0, 0, 0, (1<<61)+1), make([]byte, 64)...), 0o600)
+	os.WriteFile(file, craftFile(storage.Header{TotalTokenFrequencies: 1<<61 + 1}, 64), 0o600)
 
 	var err error
 	func() {
@@ -606,8 +609,9 @@ func TestRegression_OverflowingCountsAreErrors(t *testing.T) {
 }
 
 // Was: a flipped reference loaded fine and panicked at query time. Now the
-// query degrades instead of panicking, Verify reports it (checksum on v2, the
-// reference itself on v1), and Merge refuses to merge it.
+// query degrades instead of panicking, Verify reports it (by the checksum, or by
+// the reference itself if the file was written like that), and Merge refuses to
+// merge it.
 func TestRegression_CorruptReference(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "0.seg")
@@ -629,20 +633,20 @@ func TestRegression_CorruptReference(t *testing.T) {
 		query(t, r, "+tag:alpha")
 	}()
 	if err := r.Storage.Verify(); !errors.Is(err, storage.ErrChecksum) {
-		t.Fatalf("Verify v2 err=%v, want ErrChecksum", err)
+		t.Fatalf("Verify err=%v, want ErrChecksum", err)
 	}
 	r.Close()
 
-	// Same damage in a v1 file (no checksum): Verify finds the reference.
-	v1 := filepath.Join(t.TempDir(), "v1.seg")
-	os.WriteFile(v1, toV1(data), 0o600)
+	// Same damage with a good checksum: Verify finds the reference.
+	summed := filepath.Join(t.TempDir(), "summed.seg")
+	os.WriteFile(summed, withChecksum(data), 0o600)
 	var a storage.Storage
-	if err := a.Load(v1); err != nil {
+	if err := a.Load(summed); err != nil {
 		t.Fatal(err)
 	}
 	defer a.Close()
 	if err := a.Verify(); !errors.Is(err, storage.ErrCorrupt) || errors.Is(err, storage.ErrChecksum) {
-		t.Fatalf("Verify v1 err=%v, want reference error", err)
+		t.Fatalf("Verify err=%v, want reference error", err)
 	}
 
 	var b storage.Storage
@@ -665,9 +669,9 @@ func TestRegression_LoadRejectsNonIndexFiles(t *testing.T) {
 	cases := map[string][]byte{
 		"zeros": make([]byte, 4096),
 		"wrong magic": func() []byte {
-			h := craftHeader(0, 0, 0, 0, 0)
-			binary.NativeEndian.PutUint64(h, 0xDEADBEEF)
-			return append(h, 0)
+			data := craftFile(storage.Header{}, 0)
+			binary.NativeEndian.PutUint64(data, 0xDEADBEEF)
+			return data
 		}(),
 		"text": []byte(strings.Repeat("not an index, just some text. ", 10)),
 	}
@@ -680,57 +684,28 @@ func TestRegression_LoadRejectsNonIndexFiles(t *testing.T) {
 		}
 	}
 
-	future := filepath.Join(t.TempDir(), "future.bin")
-	h := craftHeader(0, 0, 0, 0, 0)
-	binary.NativeEndian.PutUint16(h[8:], storage.CurrentVersion+1)
-	os.WriteFile(future, append(h, make([]byte, 64)...), 0o600)
-	var s storage.Storage
-	if err := s.Load(future); !errors.Is(err, storage.ErrUnsupportedVersion) {
-		t.Errorf("future version: Load err=%v", err)
-	}
-}
-
-// Indexes written before the format change (version 1, no footer) still load,
-// query and verify.
-func TestRegression_Version1FilesStillLoad(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "0.seg")
-	saveIndex(t, path, manyDocs("doc", 20, "alpha")...)
-	data, _ := os.ReadFile(path)
-	os.WriteFile(path, toV1(data), 0o600)
-
-	r := newReader()
-	if err := r.Reset(dir); err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	if r.Storage.Version != storage.VersionV1 {
-		t.Fatalf("version=%d", r.Storage.Version)
-	}
-	if hits := query(t, r, "+tag:alpha"); len(hits) != 20 {
-		t.Fatalf("hits=%d", len(hits))
-	}
-	if err := r.Storage.Verify(); err != nil {
-		t.Fatal(err)
+	// Of a newer release, and of the ones whose document ids were text
+	for _, version := range []uint16{storage.CurrentVersion + 1, 0, 1, 2} {
+		file := filepath.Join(t.TempDir(), "version.bin")
+		data := craftFile(storage.Header{}, 64)
+		binary.NativeEndian.PutUint16(data[8:], version)
+		os.WriteFile(file, withChecksum(data), 0o600)
+		var s storage.Storage
+		if err := s.Load(file); !errors.Is(err, storage.ErrUnsupportedVersion) || errors.Is(err, storage.ErrCorrupt) {
+			t.Errorf("version %d: Load err=%v", version, err)
+		}
 	}
 }
 
 // ------------------------------------------- 4. silent truncation (data) ----
 
-// Was: document ids over 128 bytes were cut short, so two of them could become the
-// same one. Now BuildFrom (and so Writer.Batch) refuses them. Tokens that long are
-// cut on purpose: rejecting them made one odd word lose its complete batch.
+// Tokens over 128 bytes are cut on purpose: rejecting them made one odd word lose
+// its complete batch.
 func TestRegression_LongValues(t *testing.T) {
 	long := strings.Repeat("a", storage.MaxRawValueSize+1)
 	exact := strings.Repeat("b", storage.MaxRawValueSize)
 
 	var s storage.Storage
-	if err := s.BuildFrom(mkDoc(long, "x")); !errors.Is(err, storage.ErrValueTooLong) {
-		t.Fatalf("long doc id: err=%v", err)
-	}
-	if s.DocumentsIds != nil {
-		t.Fatal("failed BuildFrom left documents behind")
-	}
 	if err := s.BuildFrom(mkDoc("id", long)); err != nil {
 		t.Fatalf("long token: err=%v", err)
 	}
@@ -742,13 +717,13 @@ func TestRegression_LongValues(t *testing.T) {
 	if err := s.Verify(); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BuildFrom(mkDoc(exact, exact)); err != nil {
-		t.Fatalf("128-byte values must be accepted: %v", err)
+	if err := s.BuildFrom(mkDoc("id", exact)); err != nil {
+		t.Fatal(err)
 	}
-
-	w := &textiplex.Writer{Directory: t.TempDir(), TemporaryDirectory: t.TempDir()}
-	if err := w.Batch(mkBatch(mkDoc(long, "x"))); !errors.Is(err, storage.ErrValueTooLong) {
-		t.Fatalf("Writer.Batch err=%v", err)
+	for _, field := range s.Fields.Map {
+		if _, found := field.Tokens.GetString(exact); !found {
+			t.Fatal("a token of 128 bytes must be kept as it is")
+		}
 	}
 }
 

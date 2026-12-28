@@ -75,9 +75,9 @@ func (s *Searcher) FieldScore(ctx *QueryContext, fieldHash uint64)</pre>
 // increment the counter
 postingListsCounter++
 // Here
-// Zero the unused tail of the slot so stale bytes from a reused
-// DocumentId never reach the file.
-clear(id.Value.Data[id.Value.Size:])</pre>
+// The mapping keeps the scratch file alive; dropping its name now means
+// a crash cannot leave it behind in TempDir.
+os.Remove(memFile.Name())</pre>
 <ul>
 <li><strong>Write down what is assumed</strong>, where it is assumed: <em>both the candidates and the frequencies ascend, so...</em></li>
 <li><strong>Do not tell the history.</strong> What it was like before is in git. The exception is a regression test, which says what used to go wrong.</li>

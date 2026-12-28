@@ -5,7 +5,8 @@
 #
 #   sh bench/run.sh        the comparison, with 100,000 articles of Wikipedia. It
 #                          takes 11 minutes on a laptop with 20 threads
-#   sh bench/run.sh all    and also the benchmarks of textiplex by itself
+#   sh bench/run.sh all    and also the benchmarks of textiplex by itself, 19
+#                          minutes in total
 #
 # The first time it downloads the articles, a few hundred megabytes. The indexes
 # go to $TMPDIR, or to /tmp.

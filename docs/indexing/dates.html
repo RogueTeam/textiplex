@@ -24,7 +24,7 @@ for id, at := range map[string]time.Time{
 } {
 	field := defs.Get()
 	size := fields.TimeField(field, tokens, "at", at)
-	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(id)}, size, field)
+	batch.Insert(TextID(id), size, field)
 }
 
 reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("at"): date.Tokenizer})
@@ -35,10 +35,11 @@ show(reader, "at:2024-05-01")
 byTime := textiplex.SortField(xxh3.HashString("at"))
 ids, _ := reader.QueryString(0, byTime, false, "+at:&gt;=2024-05-01 +at:&lt;2024-05-02")
 for id := range ids {
-	fmt.Printf("%s ", id)
+	fmt.Print(IDText(id), " ")
 }</pre>
 <pre data-output="dates">at:2024-05-01: midnight
 midnight afternoon</pre>
+<p><code>TextID</code> and <code>IDText</code> keep <a href="ids.html#text">a short text</a> in the id of each document, to tell them apart.</p>
 
 <h2 id="queries" data-index="date ranges; day, whole">Ask for dates</h2>
 <p><code>date.Tokenizer</code> reads a date as <code>2006-01-02</code>, at midnight UTC. These queries run on <a href="../searching/sample-library.html">the sample library</a>, where <code>added</code> is a time:</p>

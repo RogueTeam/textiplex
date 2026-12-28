@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+	"uuid"
 
 	"github.com/RogueTeam/textiplex/v2"
 	"github.com/RogueTeam/textiplex/v2/fields"
@@ -33,11 +34,12 @@ import (
 // ---- product catalog ----
 
 type Product struct {
-	ID, Name, Description string
-	Brand                 string
-	Categories            []string
-	Price                 int // in cents
-	InStock               bool
+	ID                uuid.UUID
+	Name, Description string
+	Brand             string
+	Categories        []string
+	Price             int // in cents
+	InStock           bool
 }
 
 // indexProducts writes the catalog as a new index in directory.
@@ -61,7 +63,7 @@ func indexProducts(directory string, products []Product) (err error) {
 			size += fields.KeywordField(field, tokens, "category", []byte(category))
 			document = append(document, field)
 		}
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(product.ID)}, size, document...)
+		batch.Insert(product.ID, size, document...)
 	}
 	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: os.TempDir()}
 	if err = writer.Batch(batch); err != nil {
@@ -87,7 +89,7 @@ type ProductSearch struct {
 	Skip, Max int
 }
 
-func (s ProductSearch) Run(reader *textiplex.Reader) (ids []string, err error) {
+func (s ProductSearch) Run(reader *textiplex.Reader) (ids []uuid.UUID, err error) {
 	// Conditions do not count for the order: their weight is zero
 	conditions := []string{"+stock:true;0"}
 	if s.Brand != "" {
@@ -115,7 +117,7 @@ func (s ProductSearch) Run(reader *textiplex.Reader) (ids []string, err error) {
 		return nil, err
 	}
 	for id := range found {
-		if ids = append(ids, string(id)); len(ids) == s.Max {
+		if ids = append(ids, id); len(ids) == s.Max {
 			break
 		}
 	}
@@ -125,16 +127,20 @@ func (s ProductSearch) Run(reader *textiplex.Reader) (ids []string, err error) {
 func Example_products() {
 	directory, _ := os.MkdirTemp("", "products")
 	defer os.RemoveAll(directory)
-	err := indexProducts(directory, []Product{
-		{"chair-1", "Oak dining chair", "A solid chair for the table.", "Norda", []string{"chairs", "dining"}, 12900, true},
-		{"chair-2", "Folding chair", "Light, for the garden.", "Kaza", []string{"chairs", "garden"}, 2500, true},
-		{"chair-3", "Oak rocking chair", "Slow evenings by the window.", "Norda", []string{"chairs"}, 24900, false},
-		{"table-1", "Oak dining table", "Seats six. The chairs are sold apart.", "Norda", []string{"tables", "dining"}, 48000, true},
-		{"lamp-1", "Desk lamp", "Warm light for reading.", "Kaza", []string{"lamps"}, 3900, true},
-	})
-	if err != nil {
+	products := []Product{
+		{uuid.New(), "Oak dining chair", "A solid chair for the table.", "Norda", []string{"chairs", "dining"}, 12900, true},
+		{uuid.New(), "Folding chair", "Light, for the garden.", "Kaza", []string{"chairs", "garden"}, 2500, true},
+		{uuid.New(), "Oak rocking chair", "Slow evenings by the window.", "Norda", []string{"chairs"}, 24900, false},
+		{uuid.New(), "Oak dining table", "Seats six. The chairs are sold apart.", "Norda", []string{"tables", "dining"}, 48000, true},
+		{uuid.New(), "Desk lamp", "Warm light for reading.", "Kaza", []string{"lamps"}, 3900, true},
+	}
+	if err := indexProducts(directory, products); err != nil {
 		fmt.Println(err)
 		return
+	}
+	catalog := make(map[uuid.UUID]Product)
+	for _, product := range products {
+		catalog[product.ID] = product
 	}
 	reader := textiplex.Reader{DefaultTokenizer: en.Tokenizer, FieldTokenizers: productTokenizers}
 	if err := reader.Reset(directory); err != nil {
@@ -150,21 +156,29 @@ func Example_products() {
 		{Text: "light", Brand: "Kaza", Max: 1},
 	} {
 		ids, err := search.Run(&reader)
-		fmt.Println(ids, err)
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		for _, id := range ids {
+			fmt.Print(catalog[id].Name, ". ") // from the database of the shop
+		}
+		fmt.Println()
 	}
 	// END
 	// Output:
-	// [chair-1 table-1 chair-2] <nil>
-	// [chair-2] <nil>
-	// [chair-1 table-1] <nil>
-	// [chair-2] <nil>
+	// Oak dining chair. Oak dining table. Folding chair.
+	// Folding chair.
+	// Oak dining chair. Oak dining table.
+	// Folding chair.
 }
 
 // ---- logs ----
 
 type Event struct {
-	ID, Level, Service, Message string
-	At                          time.Time
+	ID                      uuid.UUID
+	Level, Service, Message string
+	At                      time.Time
 }
 
 // writeDay writes the events of one day as an index of its own, like
@@ -183,7 +197,7 @@ func writeDay(root string, day time.Time, events []Event) (err error) {
 		size += fields.KeywordField(service, tokens, "service", []byte(event.Service))
 		size += fields.TextField(message, tokens, "message", []byte(event.Message), en.Tokenizer)
 		size += fields.TimeField(at, tokens, "at", event.At.Truncate(time.Second))
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(event.ID)}, size, level, service, message, at)
+		batch.Insert(event.ID, size, level, service, message, at)
 	}
 	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: os.TempDir()}
 	if err = writer.Batch(batch); err != nil {
@@ -194,7 +208,7 @@ func writeDay(root string, day time.Time, events []Event) (err error) {
 
 // latest returns the last events that a query finds, the most recent first. It
 // opens the days from the last one back, and stops when it has enough.
-func latest(root, text string, most int) (ids []string, err error) {
+func latest(root, text string, most int) (ids []uuid.UUID, err error) {
 	days, err := os.ReadDir(root) // sorted by name, which is by date
 	if err != nil {
 		return nil, err
@@ -217,7 +231,7 @@ func latest(root, text string, most int) (ids []string, err error) {
 				if len(ids) == most {
 					break
 				}
-				ids = append(ids, string(id))
+				ids = append(ids, id)
 			}
 		}
 		reader.Close()
@@ -232,31 +246,54 @@ func Example_logs() {
 	root, _ := os.MkdirTemp("", "logs")
 	defer os.RemoveAll(root)
 	at := func(day, hour int) time.Time { return time.Date(2024, 5, day, hour, 0, 0, 0, time.UTC) }
-	for day, events := range map[int][]Event{
+	events := make(map[uuid.UUID]Event)
+	for day, written := range map[int][]Event{
 		1: {
-			{"a1", "error", "billing", "timeout talking to the bank", at(1, 9)},
-			{"a2", "info", "billing", "payment received", at(1, 10)},
+			{uuid.New(), "error", "billing", "timeout talking to the bank", at(1, 9)},
+			{uuid.New(), "info", "billing", "payment received", at(1, 10)},
 		},
 		2: {
-			{"b1", "error", "search", "index not found", at(2, 8)},
-			{"b2", "error", "billing", "timeout talking to the bank", at(2, 12)},
-			{"b3", "warning", "billing", "slow answer from the bank", at(2, 15)},
+			{uuid.New(), "error", "search", "index not found", at(2, 8)},
+			{uuid.New(), "error", "billing", "timeout talking to the bank", at(2, 12)},
+			{uuid.New(), "warning", "billing", "slow answer from the bank", at(2, 15)},
 		},
 	} {
-		if err := writeDay(root, at(day, 0), events); err != nil {
+		if err := writeDay(root, at(day, 0), written); err != nil {
 			fmt.Println(err)
 			return
 		}
+		for _, event := range written {
+			events[event.ID] = event
+		}
 	}
 	// START
-	fmt.Println(latest(root, "+level:error", 2))
-	fmt.Println(latest(root, "+service:billing +bank", 10))
-	fmt.Println(latest(root, `+at:>="2024-05-02T10:00:00Z"`, 10))
+	for _, search := range []string{
+		"+level:error",
+		"+service:billing +bank",
+		`+at:>="2024-05-02T10:00:00Z"`,
+	} {
+		ids, err := latest(root, search, 2)
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Println(search)
+		for _, id := range ids {
+			event := events[id] // wherever you keep them
+			fmt.Println("  ", event.At.Format("Jan 2 15:04"), event.Service, event.Message)
+		}
+	}
 	// END
 	// Output:
-	// [b2 b1] <nil>
-	// [b3 b2 a1] <nil>
-	// [b3 b2] <nil>
+	// +level:error
+	//    May 2 12:00 billing timeout talking to the bank
+	//    May 2 08:00 search index not found
+	// +service:billing +bank
+	//    May 2 15:00 billing slow answer from the bank
+	//    May 2 12:00 billing timeout talking to the bank
+	// +at:>="2024-05-02T10:00:00Z"
+	//    May 2 15:00 billing slow answer from the bank
+	//    May 2 12:00 billing timeout talking to the bank
 }
 
 // ---- autocomplete ----
@@ -326,7 +363,7 @@ func Example_prefixQuery() {
 		return
 	}
 	for id := range ids {
-		fmt.Printf("%s\n", id)
+		fmt.Println(books[id].Name)
 	}
 	// Output:
 	// kitchen
@@ -419,7 +456,7 @@ func Example_exactPhrase() {
 	reader.Searcher.BM25Score(&ctx, queries)
 	for _, score := range reader.Searcher.ResolveScores(&ctx, false) {
 		if hasPhrase(&reader.Storage, summary, terms, score.Index) {
-			fmt.Printf("%s\n", reader.Storage.DocumentsIds[score.Index].Value.Bytes())
+			fmt.Println(books[reader.Storage.DocumentsIds[score.Index]].Name)
 		}
 	}
 	// END
@@ -445,7 +482,7 @@ func Example_languages() {
 	} {
 		title := defs.Get()
 		size := fields.TextField(title, tokens, "title_"+page.language, []byte(page.title), languages[page.language])
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(page.id)}, size, title)
+		batch.Insert(TextID(page.id), size, title)
 	}
 	fieldTokenizers := make(map[uint64]tokenizer.Tokenizer)
 	for language, analyze := range languages {
@@ -469,7 +506,7 @@ func Example_languages() {
 			return
 		}
 		for id := range ids {
-			fmt.Printf("%s: %s\n", typed, id)
+			fmt.Printf("%s: %s\n", typed, IDText(id))
 		}
 	}
 	// Output:
@@ -500,9 +537,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the search is not available", http.StatusServiceUnavailable)
 		return
 	}
-	ids := make([]string, 0, pageSize)
+	ids := make([]uuid.UUID, 0, pageSize)
 	for id := range found {
-		if ids = append(ids, string(id)); len(ids) == pageSize {
+		if ids = append(ids, id); len(ids) == pageSize {
 			break
 		}
 	}
@@ -544,8 +581,8 @@ func Example_service() {
 	}
 	fmt.Println(server.Open("/nowhere") != nil)
 	// Output:
-	// 200 ["harbor","york","letters"]
-	// 200 ["kitchen"]
+	// 200 ["b7d1c0c4-5c0e-4f0a-9a53-2e6f1d8b7c10","3f9a2e77-81b4-4c2d-8e15-6b0c94d2a5f3","5270d9ab-c4e8-4136-8f2c-ab93e74d10f7"]
+	// 200 ["1a64f0d3-9e2b-47c5-bd80-f3817ac5629e"]
 	// 200 []
 	// true
 }

@@ -25,7 +25,7 @@ for _, page := range []struct{ id, language, title string }{
 } {
 	title := defs.Get()
 	size := fields.TextField(title, tokens, "title_"+page.language, []byte(page.title), languages[page.language])
-	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(page.id)}, size, title)
+	batch.Insert(TextID(page.id), size, title)
 }
 fieldTokenizers := make(map[uint64]tokenizer.Tokenizer)
 for language, analyze := range languages {
@@ -41,6 +41,7 @@ search := func(typed string) (query string) {
 }</pre>
 <pre data-output="languages">harbors: lights
 puertos: luces</pre>
+<p><code>TextID</code> and <code>IDText</code> keep <a href="../indexing/ids.html#text">a short text</a> in the id of each page, to tell them apart.</p>
 <details>
 <summary>Imports of the examples on this page</summary>
 <pre data-lang="go">import (

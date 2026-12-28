@@ -83,10 +83,6 @@
 <td>A <code>\</code> alone inside of quotes. Write <code>\\</code></td>
 </tr>
 <tr>
-<td><code>value longer than MaxRawValueSize bytes</code></td>
-<td>The id of a document has more than 128 bytes</td>
-</tr>
-<tr>
 <td><code>failed to list directory</code></td>
 <td>The directory does not exist. The <code>Writer</code> does not create it</td>
 </tr>
@@ -96,7 +92,7 @@
 </tr>
 <tr>
 <td><code>storage: unsupported index version</code></td>
-<td>It was written by <a href="reliability.html#versions">a newer release</a></td>
+<td>It was written by <a href="reliability.html#versions">a newer release, or by one from before v2.1</a></td>
 </tr>
 <tr>
 <td><code>positions do not match the tokens of the field</code></td>

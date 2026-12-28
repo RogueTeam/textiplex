@@ -130,7 +130,7 @@ func benchmarkHeavyWriter(b *testing.B, textField textFieldFunc) {
 				totalFieldSize += textField(contentField, tokenPool, "content", page.Content, DefaultTokenizer)
 
 				batch.Insert(
-					storage.DocumentId{Value: storage.RawValueFrom(strconv.AppendInt(nil, page.Id, 10))},
+					testsuite.MakeId(strconv.AppendInt(nil, page.Id, 10)),
 					totalFieldSize,
 					titleField,
 					contentField,

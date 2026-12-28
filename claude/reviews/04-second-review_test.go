@@ -1,12 +1,10 @@
 package reviews_test
 
 import (
-	"bytes"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -178,25 +176,11 @@ func TestRegression_FailedBuildFromKeepsStorage(t *testing.T) {
 	if err := s.BuildFrom(manyDocs("doc", 4, "alpha")...); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BuildFrom(mkDoc(strings.Repeat("a", 200), "x")); err == nil {
-		t.Fatal("long document id accepted")
+	if err := s.BuildFrom(mkDoc("new", "x"), nil); err == nil {
+		t.Fatal("nil document accepted")
 	}
 	if len(s.DocumentsIds) != 4 {
 		t.Fatalf("storage changed by a failed BuildFrom: %d docs", len(s.DocumentsIds))
-	}
-}
-
-// Bytes of a reused DocumentId past its Size used to be written to the file.
-func TestRegression_DocumentIdSlotZeroed(t *testing.T) {
-	id := storage.DocumentId{Value: storage.RawValueFrom("secret-previous-document-id")}
-	id.Value.Size = uint64(copy(id.Value.Data[:], "ab")) // reused buffer, stale tail
-	doc := mkDoc("unused", "x")
-	doc.Id = id
-	file := filepath.Join(t.TempDir(), "0.seg")
-	saveIndex(t, file, doc)
-	data, _ := os.ReadFile(file)
-	if bytes.Contains(data, []byte("previous-document")) {
-		t.Fatal("stale id bytes written to the file")
 	}
 }
 

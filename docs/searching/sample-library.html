@@ -14,9 +14,10 @@
 <main>
 <h1>The sample library</h1>
 <p class="lead">Every query of this documentation runs on these eight books. The results next to it are what it returns.</p>
+<p>A search returns <a href="../indexing/ids.html">ids</a>, and an id says nothing to a person. So these pages show the short name of each book instead.</p>
 <div class="scroll">
 <table>
-<thead><tr><th>Id</th><th>Title and summary</th><th>Author</th></tr></thead>
+<thead><tr><th>Name</th><th>Title and summary</th><th>Author</th></tr></thead>
 <tbody>
 <tr><td><code>harbor</code></td><td><strong>The Lights of New York Harbor.</strong> A retired ferry pilot returns to New York and finds the harbor lights have gone dark.</td><td>Clara Reyes</td></tr>
 <tr><td><code>york</code></td><td><strong>York: A New Guide to an Old City.</strong> Walks through the medieval walls of York, with new maps.</td><td>Peter Hale</td></tr>
@@ -31,7 +32,7 @@
 </div>
 <div class="scroll">
 <table>
-<thead><tr><th>Id</th><th>genre</th><th>code</th><th>year</th><th>floor</th><th>pages</th><th>rating</th><th>added</th><th>loan</th></tr></thead>
+<thead><tr><th>Name</th><th>genre</th><th>code</th><th>year</th><th>floor</th><th>pages</th><th>rating</th><th>added</th><th>loan</th></tr></thead>
 <tbody>
 <tr><td><code>harbor</code></td><td>novel</td><td>NV-101</td><td>1952</td><td>2</td><td>320</td><td>4.5</td><td>2024-01-10 09:30</td><td>14 days</td></tr>
 <tr><td><code>york</code></td><td>guide</td><td>GD-007</td><td>2015</td><td>1</td><td>180</td><td>3.8</td><td>2024-01-10 18:00</td><td>7 days</td></tr>
@@ -89,6 +90,11 @@
 </tbody>
 </table>
 
+<h2 id="ids">Its ids</h2>
+<p>Every book has a UUID, as if it came from a table of a database. In the examples, <code>books</code> finds a book by its id:</p>
+<pre data-example="books">// books finds a book by its id. In a program of yours this is the database.
+var books = make(map[uuid.UUID]Book)</pre>
+
 <h2 id="code" data-index="example, all kinds of fields">The code</h2>
 <p>It uses every kind of field, so it is also a good place to copy from.</p>
 <pre data-example="func:indexLibrary">// indexLibrary writes the library as one segment in directory.
@@ -116,7 +122,7 @@ func indexLibrary(directory string) (err error) {
 		size += fields.TimeField(added, tokens, "added", book.Added)
 		size += fields.DurationField(loan, tokens, "loan", book.Loan)
 
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(book.ID)}, size,
+		batch.Insert(book.ID, size,
 			title, summary, author, genre, code, year, floor, pages, rating, added, loan)
 	}
 
@@ -139,6 +145,7 @@ var libraryTokenizers = map[uint64]tokenizer.Tokenizer{
 <details>
 <summary>Imports of the examples on this page</summary>
 <pre data-lang="go">import (
+	"uuid"
 	"github.com/RogueTeam/textiplex/v2"
 	"github.com/RogueTeam/textiplex/v2/fields"
 	"github.com/RogueTeam/textiplex/v2/pool"

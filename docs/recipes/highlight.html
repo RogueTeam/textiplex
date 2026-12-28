@@ -114,7 +114,7 @@ reader.Searcher.FilterDocuments(&amp;ctx, queries)
 reader.Searcher.BM25Score(&amp;ctx, queries)
 for _, score := range reader.Searcher.ResolveScores(&amp;ctx, false) {
 	if hasPhrase(&amp;reader.Storage, summary, terms, score.Index) {
-		fmt.Printf("%s\n", reader.Storage.DocumentsIds[score.Index].Value.Bytes())
+		fmt.Println(books[reader.Storage.DocumentsIds[score.Index]].Name)
 	}
 }
 // END</pre>

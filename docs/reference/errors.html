@@ -19,7 +19,7 @@ switch {
 case errors.Is(err, storage.ErrCorrupt):
 	// restore the index from a copy, or make it again
 case errors.Is(err, storage.ErrUnsupportedVersion):
-	// it was written by a newer version of textiplex
+	// it was written by a newer version of textiplex, or by one from before v2.1
 case errors.Is(err, os.ErrNotExist):
 	// the directory is not there
 }</pre>
@@ -48,12 +48,7 @@ case errors.Is(err, os.ErrNotExist):
 <tr>
 <td><code>ErrUnsupportedVersion</code></td>
 <td>Open</td>
-<td>The file is of a version that this release does not know</td>
-</tr>
-<tr>
-<td><code>ErrValueTooLong</code></td>
-<td><code>Batch</code>, <code>BuildFrom</code></td>
-<td>The id of a document has more than 128 bytes</td>
+<td>The file is of a version that this release does not read: a newer one, or <a href="../start/install.html#from-v2-0">one from before v2.1</a></td>
 </tr>
 <tr>
 <td><code>ErrTooManyDocuments</code></td>

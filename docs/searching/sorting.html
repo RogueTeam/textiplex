@@ -64,7 +64,7 @@ for page := range uint(3) {
 	fmt.Printf("page %d:", page+1)
 	shown := 0
 	for id := range ids {
-		fmt.Printf(" %s", id)
+		fmt.Print(" ", books[id].Name)
 		if shown++; shown == pageSize {
 			break
 		}

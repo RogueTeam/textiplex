@@ -18,7 +18,7 @@
 <h2 id="run" data-index="bench/run.sh; out.txt">Run it</h2>
 <p>From the root of the repository, with nothing else running:</p>
 <pre data-lang="sh">sh bench/run.sh</pre>
-<p>It takes 11 minutes on the machine of the README, most of them for Bluge and Bleve, and leaves the results in <code>out.txt</code>, which git ignores. With <code>sh bench/run.sh all</code>, the benchmarks <a href="measuring.html#list">of textiplex by itself</a> come after them.</p>
+<p>It takes 11 minutes on the machine of the README, most of them for Bluge and Bleve, and leaves the results in <code>out.txt</code>, which git ignores. With <code>sh bench/run.sh all</code>, the benchmarks <a href="measuring.html#list">of textiplex by itself</a> come after them, and all of it takes 19 minutes.</p>
 <p>The first time, it also downloads the articles, a few hundred megabytes. The indexes go to <code>TMPDIR</code>, or to <code>/tmp</code> if it is not set. Leave some gigabytes free there.</p>
 <p>To run only a part of it:</p>
 <pre data-lang="sh">cd bench/comparison &amp;&amp; go run ./download    # only once

@@ -58,7 +58,7 @@ func Example_ip() {
 	for _, address := range []string{"10.0.0.7", "10.0.0.12", "192.168.1.1", "2001:db8::1"} {
 		ip := defs.Get()
 		size := IPField(ip, tokens, "ip", netip.MustParseAddr(address))
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(address)}, size, ip)
+		batch.Insert(TextID(address), size, ip)
 	}
 	reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("ip"): IPTokenizer})
 	defer reader.Close()
@@ -182,7 +182,8 @@ func Example_valueScore() {
 		reader.Searcher.BM25Score(&ctx, queries)
 		ValueScore(reader.Searcher, &ctx, xxh3.HashString("floor"), weight)
 		for _, score := range reader.Searcher.ResolveScores(&ctx, false) {
-			fmt.Printf("%s %.2f  ", reader.Storage.DocumentsIds[score.Index].Value.Bytes(), score.Value)
+			id := reader.Storage.DocumentsIds[score.Index]
+			fmt.Printf("%s %.2f  ", books[id].Name, score.Value)
 		}
 		fmt.Println()
 	}

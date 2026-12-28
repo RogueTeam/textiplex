@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Inside the file - textiplex</title>
+<meta name="description" content="Why the format is like it is: fixed records, mapped slices, alignment, how positions are found, what Load checks and what Verify does." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="mmap, inside; unsafe; storage, inside">Inside the file</h1>
+<p class="lead"><a href="../reference/file-format.html">File format</a> says what is in each byte. This page is about why, and about what you must not break when touching it.</p>
+
+<h2 id="fixed" data-index="fixed-size records">Why records have a fixed size</h2>
+<p>A term takes 160 bytes in the file, and most of them are zeros: words are short and the space for them is 128 bytes. It looks like a waste. In exchange:</p>
+<ul>
+<li>The table of terms <strong>is</strong> a <code>[]storage.Token</code>. Opening an index makes a few slices, and does not read the terms.</li>
+<li>Finding a term is a binary search over the file. There is no other structure to build or to keep in memory.</li>
+<li>Merging two tables is walking them at the same time.</li>
+</ul>
+<p>An earlier version had records of variable size and a tree in memory. It ran out of memory with 5% of Wikipedia. The zeros are nothing for a filesystem that <a href="../operating/memory.html#compression">compresses</a>.</p>
+
+<h2 id="mapping" data-index="mapSlice; pointers">From bytes to slices</h2>
+<p>There are two doors between bytes and structures, and nothing else should use <code>unsafe</code> for that:</p>
+<ul>
+<li><strong><code>mapSlice[T]</code></strong>, to read. It takes a count and the bytes that are left, checks that the table fits, and returns the slice. It divides instead of multiplying, so that an enormous count in a damaged file cannot overflow and pass the check.</li>
+<li><strong><code>pointers.UnsafeSliceBytes</code> and <code>UnsafeValueBytes</code></strong>, to write.</li>
+</ul>
+<p>For this to work:</p>
+<ul>
+<li><strong>A record can only have numbers and arrays.</strong> No pointers, slices or strings.</li>
+<li><strong>Its padding has to be explicit</strong>, with <code>_</code> fields, so that no byte of the memory of the program ends up in the file.</li>
+<li><strong>Every table has to start aligned to its largest number.</strong> All the regions before the posting lists are multiples of 8 bytes. If you add one that is not, the next one starts where a <code>uint64</code> should not.</li>
+<li><strong>The order of the bytes is the one of the machine.</strong> The magic number does not match in the other one, and the file is rejected.</li>
+</ul>
+
+<h2 id="load" data-index="Load, inside; madvise">What Load does</h2>
+<p>It maps the file, checks the header and the footer, and makes the slices. It goes through the fields, which are a few, and adds up the lengths of the posting lists to compare them with the header. This last loop touches 16 bytes per term, and it is most of the time that opening takes. <strong>Nothing else here can read the data.</strong> Opening an index of 70 GB has to be immediate.</p>
+<p>What it does not check is checked when it is used: <code>FrequenciesOf</code>, <code>PositionsOf</code> and <code>PostingLists.Bitmap</code> compare their limits and return nothing if they do not fit. <a href="scoring.html#damaged">Ranking</a> has its own way. That is what makes a damaged file lose results instead of stopping the program.</p>
+<p><code>madvise</code> asks for huge pages and for reading ahead. They are only suggestions, and it is not an error if the system says no.</p>
+<p><strong>Never trust a number of the file.</strong> Before using a count, an index or an offset, compare it with the length of the slice.</p>
+
+<h2 id="positions" data-index="positions, design; PositionBlock, why">Positions</h2>
+<figure>
+<div class="scroll">
+<svg class="wide" viewBox="0 0 760 190" role="img" aria-label="A block has the start of its first token frequency; the rest are found adding frequencies">
+<text class="strong" x="100" y="20" text-anchor="middle">Block</text>
+<text class="strong" x="440" y="20" text-anchor="middle">Its token frequencies</text>
+<rect class="fill" x="20" y="34" width="160" height="34" />
+<text x="100" y="56" text-anchor="middle">Start 5,120</text>
+<rect class="fill" x="20" y="68" width="160" height="34" />
+<text x="100" y="90" text-anchor="middle">Mask 1 1 1 0 1 …</text>
+<rect class="box" x="230" y="44" width="76" height="34" />
+<text x="268" y="66" text-anchor="middle">2 times</text>
+<rect class="box" x="306" y="44" width="76" height="34" />
+<text x="344" y="66" text-anchor="middle">once</text>
+<rect class="box" x="382" y="44" width="76" height="34" />
+<text x="420" y="66" text-anchor="middle">4 times</text>
+<rect class="box" x="458" y="44" width="76" height="34" />
+<text x="496" y="66" text-anchor="middle">3 times</text>
+<rect class="box" x="534" y="44" width="76" height="34" />
+<text x="572" y="66" text-anchor="middle">once</text>
+<rect class="box" x="610" y="44" width="76" height="34" />
+<text x="648" y="66" text-anchor="middle">2 times</text>
+<text x="696" y="66">… 64</text>
+<text class="strong" x="20" y="146">Where do the positions of the fifth one start?</text>
+<text x="20" y="170">5,120 + 2 + 1 + 4 = 5,127. The fourth one is not added: its bit says that it has no positions.</text>
+<path class="red" d="M572 82V110" />
+<circle class="dot" cx="572" cy="116" r="5" />
+</svg>
+</div>
+<figcaption>How a position is found without storing where each one starts: at most 63 additions over entries that are next to each other in memory.</figcaption>
+</figure>
+<p>For each occurrence of a word, a position and an offset. The question was how to know where the ones of a given term and document start:</p>
+<ul>
+<li>Storing it in each token frequency would take 8 more bytes in a record of 8, for everybody, including who has no positions.</li>
+<li>Storing it apart, 8 bytes for each token frequency, is a third more over the positions themselves.</li>
+<li><strong>It does not have to be stored.</strong> A token frequency has exactly as many positions as its frequency. If they are in the same order, the start of each one is the sum of the frequencies before it. A block for each 64 makes that sum short.</li>
+</ul>
+<p>The mask is there for the documents without positions, that can be mixed with the others. Without it, one of those would have to be all or nothing.</p>
+<p><strong>Positions and offsets are two tables</strong>, because phrases only need the first one. The pages of the second are not even read from disk until somebody highlights.</p>
+<p><strong>Why 4 bytes for each?</strong> With the difference to the previous one and variable size they would take half or less, and finding one would mean decoding the ones before. It would be the only part of the file to decode. For texts under 64 KB, 2 bytes would be enough, and it is the first thing to try if their size becomes a problem.</p>
+
+<h2 id="fields" data-index="FieldsTable, inside">Fields</h2>
+<p><code>FieldsTable</code> has a map by hash, and <code>SortedFields</code>, the hashes in order. The order matters for one reason: a word without a field adds points in each field, and adding floats in another order gives another result in the last bit. With a fixed order, the same query always gives the same scores.</p>
+
+<h2 id="verify" data-index="Verify, inside">Verify</h2>
+<p><code>Verify</code> is where every rule of the format is written down as code. It goes through the complete file and checks what <code>Load</code> assumes: that terms are sorted, that lists and frequencies have the same documents, that everything is where it says. <strong>When you add a rule to the format, add it there</strong>, and it will be checked in all the tests that call it.</p>
+
+<h2 id="versions" data-index="file version, policy">Versions</h2>
+<ul>
+<li><strong>Any change of the format is a new version</strong>, no matter how small. Before v1.9.0 it changed several times and the number did not, so those files look like damaged ones, and nobody can tell why. It should not happen again.</li>
+<li><strong>A version that was released is always read.</strong> <code>mapTables</code> knows all of them.</li>
+<li><strong>A new version is only written when the file uses what it adds.</strong> An index without positions is still of version 2, byte for byte. So updating textiplex does not force anybody to write files that the previous one cannot read.</li>
+<li><strong>An unknown version is an error</strong>, never an attempt.</li>
+</ul>
+<p><a href="../extending/new-format.html">A new file version</a> goes step by step.</p>
+</main>
+</body>
+</html>

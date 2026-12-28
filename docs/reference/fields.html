@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Package fields - textiplex</title>
+<meta name="description" content="Reference of the constructors of fields and of Batch." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="fields, package">Package fields</h1>
+<p class="lead"><code>import "github.com/RogueTeam/textiplex/v2/fields"</code>. It describes documents: a function for each kind of field, and the batch that collects them.</p>
+<p>All the constructors work the same. They fill <code>dst</code>, take memory for the terms from <code>tokPool</code>, know the field by its <code>name</code>, and return how many bytes it takes. They do not return errors.</p>
+
+<h2 id="text">Text</h2>
+<pre data-example="fields.TextField">func TextField(dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDefinition], name string, text []byte, tokenizer tokenizer.Tokenizer) (size uint64)</pre>
+<p>It cuts <code>text</code> with the tokenizer and counts each term. The field <a href="../indexing/text.html#aliasing">points into <code>text</code></a>, which must not change until the batch is written. <a href="../indexing/text.html">Text</a>.</p>
+<pre data-example="fields.TextFieldWithPositions">// TextFieldWithPositions is TextField plus the position of every token: its
+// index in the tokenized text and its byte offset in text. A query value of
+// several terms, like "new york", then ranks the documents holding the exact
+// phrase first and the ones holding its terms close together next. See
+// storage.Storage.PositionsOf to read the positions, for example to highlight.
+//
+// Positions cost 8 bytes per token of the text on disk, so they are opt-in:
+// TextField keeps indexing the text without them. Fields of both kinds can live
+// in the same index, and the same field can be of one kind in some documents
+// and of the other in the rest: documents without positions still match, they
+// only get no phrase score. A field listed twice in one document has two texts
+// and keeps no positions.
+//
+// The loop is the one of TextField over indexes instead of pointers, which halves
+// the memory it takes to remember every token of the text.
+func TextFieldWithPositions(dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDefinition], name string, text []byte, tokenizer tokenizer.Tokenizer) (size uint64)</pre>
+<p><a href="../indexing/positions.html">Positions</a>.</p>
+
+<h2 id="keyword">Exact values</h2>
+<pre data-example="fields.KeywordField">func KeywordField(dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDefinition], name string, value []byte) (size uint64)</pre>
+<p>The complete value is one term. It also points into <code>value</code>. <a href="../indexing/keywords.html">Keywords</a>.</p>
+
+<h2 id="numbers">Numbers</h2>
+<pre data-example="fields.IntegerField">func IntegerField[T constraints.Signed](dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDefinition], name string, v T) (size uint64)</pre>
+<pre data-example="fields.UnsignedIntegerField">// Query unsigned fields with tokenizer/unsigned, not tokenizer/integer: the two
+// use different byte layouts. Do not index the same field name with both
+// IntegerField and UnsignedIntegerField.
+func UnsignedIntegerField[T constraints.Unsigned](dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDefinition], name string, v T) (size uint64)</pre>
+<pre data-example="fields.FloatField">func FloatField[T constraints.Float](dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDefinition], name string, v T) (size uint64)</pre>
+<p>They take any type of the kind, also the ones defined in your program. <a href="../indexing/numbers.html">Numbers</a>.</p>
+
+<h2 id="times">Times</h2>
+<pre data-example="fields.TimeField">func TimeField(dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDefinition], name string, t time.Time) (size uint64)</pre>
+<pre data-example="fields.DurationField">func DurationField(dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDefinition], name string, d time.Duration) (size uint64)</pre>
+<p><a href="../indexing/dates.html">Dates and durations</a>.</p>
+
+<h2 id="batch" data-index="Batch, reference">Batch</h2>
+<pre data-example="fields.Batch">type Batch struct {
+	DocumentsPool *pool.Pool[storage.Document]
+	// Read only field computed with each insertion
+	// Size is computed from the references slices and other values present on all the documents
+	// Useful as a hard limit to not grow the batch more than e.g: 5GB or so
+	Size uint64
+	// List of the documents already present on the batch
+	Documents []*storage.Document
+}</pre>
+<pre data-example="fields.NewBatch">// size if the size of bytes of all documents combined
+// docs
+func NewBatch(docsPoolSize int) (batch *Batch)</pre>
+<p><code>docsPoolSize</code> is how many documents it takes memory for each time. The number of documents you expect is a good value.</p>
+<pre data-example="fields.Batch.Insert">// Inserts a new document into the batch and updates the size of the batch
+func (b *Batch) Insert(id storage.DocumentId, totalFieldsSize uint64, fields ...*storage.FieldDefinition)</pre>
+<p><code>totalFieldsSize</code> is the sum of what the constructors returned.</p>
+<pre data-example="fields.Batch.Reset">func (b *Batch) Reset()</pre>
+<p>Empties the batch, to use it again after writing it. <a href="../indexing/batches.html">Batches</a>.</p>
+
+<h2 id="sizes">Sizes</h2>
+<p>What the constructors use to compute what they return. You need them only if you fill a <code>storage.FieldDefinition</code> by hand.</p>
+<pre data-example="fields.TokenSize">func TokenSize(t *storage.TokenDefinition) (size uint64)</pre>
+<pre data-example="fields.BaseFieldDefinitionSize">// Computes the base size of the struct such as the raw size and the length of pointers found
+// Caller still requires to compute the size of the tokens in the field
+func BaseFieldDefinitionSize(f *storage.FieldDefinition) (size uint64)</pre>
+<pre data-example="fields.BaseDocumentSize">func BaseDocumentSize(d *storage.Document) (size uint64)</pre>
+</main>
+</body>
+</html>

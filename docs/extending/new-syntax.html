@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>New query syntax - textiplex</title>
+<meta name="description" content="Add something to the query language: the lexer, the grammar, the compilation, and how not to change the queries people already write. With a prefix operator as the example." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="query language, extending; syntax, adding; operator, adding one; prefix operator">New query syntax</h1>
+<p class="lead">The query language is what the people who use your search box know of textiplex. So there is one rule before any other: <strong>a query that works today cannot start to mean something else</strong>. This guide adds <code>title:^har</code>, for the words that start like that.</p>
+<p>The operator is not in textiplex. It is an exercise that touches everything that a real one would, and its code was compiled and tested before being written here.</p>
+
+<h2 id="signs">1. Choose the signs</h2>
+<p>What most people would expect is <code>har*</code>. It cannot be used: <code>*</code> can be part of a word, so <code>har*</code> already works today, and searches for <code>har</code>.</p>
+<p><code>^</code> at the beginning of a value is an error in every version, so nobody depends on it. That is what to look for: <strong>a string that does not parse today</strong>. The <a href="../searching/query-language.html#lucene">list of what is not in the language</a> is a good place to start, and then confirm it:</p>
+<pre data-lang="go">_, err := dorks.Parse(strings.NewReader("title:^har"))
+// lexer: invalid input text "^har"</pre>
+
+<h2 id="lexer" data-index="lexer">2. The lexer</h2>
+<p>It is a list of regular expressions in <code>dorks/dorks.go</code>. At each point of the string, the first one that fits wins:</p>
+<pre data-lang="diff">-		{Name: "MatchOperator", Pattern: "(&lt;=)|(&gt;=)|&lt;|&gt;"},
++		{Name: "MatchOperator", Pattern: `(&lt;=)|(&gt;=)|&lt;|&gt;|\^`},</pre>
+<p>Is a value like <code>a^b</code> safe? Yes: at the <code>a</code>, the rule for words fits and takes everything, <code>^</code> included. The new one is only tried where a word cannot start.</p>
+<p><strong>The order of the list is part of the language.</strong> A new rule at the top takes signs from the ones below. Put it as low as it works.</p>
+
+<h2 id="grammar">3. The grammar</h2>
+<p>The sentence <code>field:</code> <em>operator</em> <em>value</em> already exists, so it only takes another operator:</p>
+<pre data-lang="diff"> 	MatchOperatorGreater
+ 	MatchOperatorLess
++	MatchOperatorPrefix
+ )</pre>
+<pre data-lang="diff"> 	case "&lt;":
+ 		*o = MatchOperatorLess
++	case "^":
++		*o = MatchOperatorPrefix
+ 	}</pre>
+<p>A constant always goes at the end of its list, since someone could have the numbers of the others saved.</p>
+<p>If it were something with its own place, like the <code>~</code> of fuzzy terms, it would be another member of <code>Dork</code>, with its piece of grammar in the <code>parser</code> tag.</p>
+
+<h2 id="compile">4. Compile</h2>
+<p>In <code>dorks/compile.go</code>, the tree becomes clauses. The words that start with <code>har</code> are the ones from <code>har</code> up to <code>has</code>, without including it. The index knows how to do that:</p>
+<pre data-lang="diff"> 	case MatchOperatorLessEqual:
+ 		targetClause.FieldRange(fieldHash, nil, tok.Value, query.RangeCaptureModeBoth, boost)
++	case MatchOperatorPrefix:
++		// Up to the first value that does not start like this one: its last
++		// byte changed for the next. 0xff has no next, so it goes first.
++		after := bytes.TrimRight(tok.Value, "\xff")
++		if len(after) &gt; 0 {
++			after = bytes.Clone(after)
++			after[len(after)-1]++
++		}
++		targetClause.FieldRange(fieldHash, tok.Value, after, query.RangeCaptureModeLeft, boost)
+ 	}</pre>
+<p>And that is all. Filtering, excluding, ranking and groups work, because for the rest of the library it is one more range. <strong>Look for a way of saying it with what exists</strong> before adding a kind of clause.</p>
+<p>If there is none, a new kind of clause is a new member of <code>query.Clause</code>, and both <a href="../maintainers/querying.html#iter"><code>Iter</code> and <code>IterCond</code></a> have to know it.</p>
+
+<h2 id="try">5. Try to break it</h2>
+<p>With three documents, <em>The old harbor</em>, <em>Harvesting</em>, and <em>A hat and older things</em>:</p>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th>Finds</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>title:^har</code></td>
+<td><em>harbor</em>, <em>harvesting</em></td>
+<td></td>
+</tr>
+<tr>
+<td><code>title:^Harb</code></td>
+<td><em>harbor</em></td>
+<td>The tokenizer puts it in lower case</td>
+</tr>
+<tr>
+<td><code>title:^har -title:^harb</code></td>
+<td><em>harvesting</em></td>
+<td>It can be excluded</td>
+</tr>
+<tr>
+<td><code>title:^"old har"</code></td>
+<td>All of them</td>
+<td>Two beginnings, and either one is enough: <em>old</em> is also how <em>older</em> starts</td>
+</tr>
+<tr>
+<td><code>title:^harvesti</code></td>
+<td>Nothing</td>
+<td></td>
+</tr>
+<tr>
+<td><code>title:^</code>, <code>^har</code>, <code>title:^^har</code></td>
+<td>An error</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>The fifth one is a surprise. The index has terms and not words: <em>harvesting</em> is there as <code>harvest</code>, which does not start like that. While someone types <em>harvesting</em>, the results are there with seven letters, disappear with eight, and come back at the end. It has no solution in the syntax, so <strong>it has to be in the documentation</strong>. Every new feature has one of these. Find it before others do.</p>
+
+<h2 id="tests">6. Tests</h2>
+<ul>
+<li><strong><code>dorks_test.go</code></strong> has two tables, one with the strings that are accepted and their tree, and another with the ones that are not. The new operator goes in both, and so does something that already existed and could have changed: <code>title:a^b</code>.</li>
+<li><strong><code>reader_query_test.go</code></strong> has complete searches:</li>
+</ul>
+<pre data-lang="go">func TestReaderPrefix(t *testing.T) {
+	assertions := assert.New(t)
+	reader := openReader(t, en.Tokenizer, "",
+		readerDoc{id: "harbor", text: map[string]string{"title": "The old harbor"}},
+		readerDoc{id: "harvest", text: map[string]string{"title": "Harvest"}},
+		readerDoc{id: "hat", text: map[string]string{"title": "A hat"}},
+	)
+	assertions.Equal([]string{"harbor", "harvest"}, sorted(queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "title:^har")))
+	assertions.Equal([]string{"harbor"}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "title:^Harb"))
+	assertions.Empty(queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "title:^z"))
+}</pre>
+
+<h2 id="rest">7. Everything else</h2>
+<ul>
+<li class="check"><label><input type="checkbox" /> <a href="../searching/query-language.html">The query language</a>, with a table of queries that runs, and its surprise.</label></li>
+<li class="check"><label><input type="checkbox" /> <a href="../reference/grammar.html">Grammar</a>, and the constant in <a href="../reference/dorks.html">Package dorks</a>. <code>go test ./docs</code> asks for the second one.</label></li>
+<li class="check"><label><input type="checkbox" /> The query syntax in the README.</label></li>
+<li class="check"><label><input type="checkbox" /> <code>go test -run '^$' -bench Parse -benchmem ./dorks</code>, before and after. Every query pays for the lexer, also the ones that do not use it.</label></li>
+<li class="check"><label><input type="checkbox" /> A commit: <code>feat: prefix operator for fields</code>.</label></li>
+</ul>
+</main>
+</body>
+</html>

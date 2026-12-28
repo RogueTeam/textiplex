@@ -3,7 +3,7 @@ package numeric
 import (
 	"encoding/binary"
 
-	"github.com/RogueTeam/textiplex/constraints"
+	"github.com/RogueTeam/textiplex/v2/constraints"
 )
 
 // Encodes an unsigned integer as 8 big-endian bytes. Unlike signed integers no

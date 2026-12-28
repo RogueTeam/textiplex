@@ -3,7 +3,7 @@ package fields
 import (
 	"unsafe"
 
-	"github.com/RogueTeam/textiplex/storage"
+	"github.com/RogueTeam/textiplex/v2/storage"
 )
 
 func TokenSize(t *storage.TokenDefinition) (size uint64) {

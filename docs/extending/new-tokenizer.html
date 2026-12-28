@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>A new tokenizer - textiplex</title>
+<meta name="description" content="Add a language to textiplex: the stemmer, folding, stop words, and how to know if it is good. With Portuguese as the example." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="tokenizer, adding one; language, adding a; Portuguese">A new tokenizer</h1>
+<p class="lead">A language is a package with a function that decides what each word becomes. Cutting the text is already done. This guide adds Portuguese.</p>
+<p>If you only need it in your program, you do not have to add it here: <a href="../analysis/custom.html">Your own tokenizer</a> is enough. To be part of textiplex it has to be useful for anybody.</p>
+
+<h2 id="goal">1. What it has to do</h2>
+<p>Join the forms of a word that someone would expect to find together, and nothing more. The two that exist only take off endings of plurals, adverbs and some verbs. They are fast and predictable, and they fail in ways that can be explained.</p>
+<p>A complete stemmer is better for a language, and it is a lot of code. A list of ten rules that covers most of the words is what fits here.</p>
+
+<h2 id="stemmer" data-index="stemmer, writing one">2. The stemmer</h2>
+<p>In <code>tokenizer/pt/stemmer.go</code>:</p>
+<pre data-example="func:PortugueseStemmer">// PortugueseStemmer takes off the endings of plurals and adverbs.
+func PortugueseStemmer(raw []byte) ([]byte, bool) {
+	n := len(raw)
+	keep := n
+	switch {
+	case n &gt; 6 &amp;&amp; tokenizer.HasSuffixFold(raw, "mente"):
+		keep = n - len("mente")
+	case n &gt; 5 &amp;&amp; tokenizer.HasSuffixFold(raw, "ões"):
+		keep = n - len("ões") // canções, like canção
+	case n &gt; 4 &amp;&amp; tokenizer.HasSuffixFold(raw, "ão"):
+		keep = n - len("ão")
+	case n &gt; 3 &amp;&amp; raw[n-1]|0x20 == 's':
+		keep = n - 1
+	}
+	return tokenizer.FinishStemmer(raw, keep, PortugueseFold)
+}</pre>
+<p>It receives a word as it is in the text, and decides <strong>how many of its bytes to keep</strong>. It does not rewrite anything: <code>FinishStemmer</code> calls the function of the third argument only if the word has capitals or accents. The rest of the words are a piece of the text, without a single allocation. That is most of them, and it is why the tokenizer is fast.</p>
+<p>So choose rules that keep the beginning. <em>canção</em> and <em>canções</em> do not share an ending, but they do share <em>canç</em>: cutting both to that point joins them.</p>
+<ul>
+<li><strong>The first rule that applies wins.</strong> Longer endings go first.</li>
+<li><strong>A minimum length for each one</strong>, or <em>mais</em> becomes <em>mai</em> and <em>os</em>, <em>o</em>.</li>
+<li><code>HasSuffixFold</code> ignores the case of the letters without accents. An ending with <code>õ</code> only matches in lower case, which is good enough.</li>
+</ul>
+
+<h2 id="fold" data-index="folding; accents, removing">3. Folding</h2>
+<pre data-example="func:PortugueseFold">// PortugueseFold returns b in lower case and without accents.
+func PortugueseFold(b []byte) []byte {
+	out := make([]byte, 0, len(b))
+	for len(b) &gt; 0 {
+		r, size := utf8.DecodeRune(b)
+		b = b[size:]
+		switch r = unicode.ToLower(r); r {
+		case 'á', 'à', 'â', 'ã':
+			r = 'a'
+		case 'é', 'ê':
+			r = 'e'
+		case 'í':
+			r = 'i'
+		case 'ó', 'ô', 'õ':
+			r = 'o'
+		case 'ú', 'ü':
+			r = 'u'
+		case 'ç':
+			r = 'c'
+		}
+		out = utf8.AppendRune(out, r)
+	}
+	return out
+}</pre>
+<ul>
+<li><strong>Which accents to remove is a decision</strong>, and not a technical one. In Spanish, <code>ñ</code> stays because <em>año</em> and <em>ano</em> are different words. In Portuguese people write <em>acao</em> for <em>ação</em> all the time.</li>
+<li>It always allocates, so it is only called when it is needed.</li>
+</ul>
+
+<h2 id="tokenizer">4. The tokenizer</h2>
+<pre data-example="func:Portuguese">// Portuguese puts words in lower case, removes accents and takes off common
+// endings of plurals and adverbs.
+func Portuguese(in []byte) iter.Seq[*tokenizer.Token] {
+	return tokenizer.TokenizeWithStemmer(in, PortugueseStemmer)
+}</pre>
+<p>And its version without stop words. The list has the words <strong>as the tokenizer returns them</strong>, without accents and endings, and it goes in <code>stopwords.go</code>:</p>
+<pre data-lang="go">var Stopwords = tokenizer.BuildStopWords(
+	"o", "a", "os", "as", "um", "uma",
+	"de", "do", "da", "em", "no", "na",
+	"nao", // não
+	// ...
+)
+func TokenizerWithoutStopwords(in []byte) iter.Seq[*tokenizer.Token] {
+	return tokenizer.FilterStopword(Stopwords, Tokenizer(in))
+}</pre>
+
+<h2 id="look">5. Look at what it does</h2>
+<pre data-example="portuguese">for _, words := range []string{"livro livros LIVROS", "canção canções", "rápido rapidamente", "São Paulo"} {
+	var terms []string
+	for token := range Portuguese([]byte(words)) {
+		terms = append(terms, string(token.Value))
+	}
+	fmt.Println(strings.Join(terms, " "))
+}</pre>
+<pre data-output="portuguese">livro livro livro
+canc canc
+rapido rapida
+sao paulo</pre>
+<p><em>rápido</em> and <em>rapidamente</em> did not end up together. The adverb is made from the feminine, <em>rápida</em>. To join them, the rule for <code>-mente</code> would have to take off the vowel too, and then so would the one for normal words. Whether it is worth it depends on how many words it joins that should not be together.</p>
+<p><strong>Try it with real text before deciding.</strong> Take a few thousand words of articles, group them by the term they become, and read the groups. Half an hour of reading finds more than any test.</p>
+
+<h2 id="tests">6. Tests</h2>
+<p><code>tokenizer/es/tokenizer_test.go</code> is a good model:</p>
+<ul>
+<li>Pairs that have to be together, and pairs that do not.</li>
+<li>Capitals, accents, and words that are only an ending.</li>
+<li>Numbers, that every language cuts in the same way.</li>
+<li>That applying it to its own result changes little. If <em>casas</em> becomes <em>casa</em> and <em>casa</em> becomes <em>cas</em>, something is wrong.</li>
+</ul>
+
+<h2 id="rest">7. Everything else</h2>
+<ul>
+<li class="check"><label><input type="checkbox" /> A page in <code>analysis/</code>, like <a href="../analysis/spanish.html">Spanish</a>, with a table of what it does <strong>and of what it does not</strong>.</label></li>
+<li class="check"><label><input type="checkbox" /> <a href="../analysis/tokenizers.html#list">The list of tokenizers</a> and <a href="../reference/tokenizer.html#packages">Package tokenizer</a>. Add the package to the <code>packages</code> of <code>docs/docs_test.go</code>.</label></li>
+<li class="check"><label><input type="checkbox" /> The benchmarks that take a tokenizer by name, <a href="../maintainers/measuring.html#custom">here</a>.</label></li>
+<li class="check"><label><input type="checkbox" /> A commit: <code>feat: Portuguese tokenizer</code>.</label></li>
+</ul>
+<p>Once it is released, <strong>changing a rule changes the indexes of everybody</strong>. The new queries would not find what was indexed with the old rule. Take your time with the first version.</p>
+</main>
+</body>
+</html>

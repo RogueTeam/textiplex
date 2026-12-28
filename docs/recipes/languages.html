@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Several languages - textiplex</title>
+<meta name="description" content="Index documents in more than one language, each one with its own tokenizer, and search in all of them at once." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="languages, several in an index; multilingual">Several languages</h1>
+<p class="lead">Each language has its own endings, so each one needs its own tokenizer. Give every language its own field, in the same index.</p>
+<pre data-example="languages">// The fields of each language, and how to read them
+languages := map[string]tokenizer.Tokenizer{
+	"en": en.Tokenizer,
+	"es": es.Tokenizer,
+}
+for _, page := range []struct{ id, language, title string }{
+	{"lights", "en", "The lights of the harbor"},
+	{"luces", "es", "Las luces del puerto"},
+} {
+	title := defs.Get()
+	size := fields.TextField(title, tokens, "title_"+page.language, []byte(page.title), languages[page.language])
+	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(page.id)}, size, title)
+}
+fieldTokenizers := make(map[uint64]tokenizer.Tokenizer)
+for language, analyze := range languages {
+	fieldTokenizers[xxh3.HashString("title_"+language)] = analyze
+}
+
+// Search what was typed in all of them
+search := func(typed string) (query string) {
+	for language := range languages {
+		query += " title_" + language + ":" + SearchBox(typed, false)
+	}
+	return query
+}</pre>
+<pre data-output="languages">harbors: lights
+puertos: luces</pre>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/es"
+	"github.com/zeebo/xxh3"
+)</pre>
+</details>
+<ul>
+<li><strong>A field for each language</strong>, <code>title_en</code> and <code>title_es</code>, and a document has only the one of its language. Fields that a document does not have <a href="../indexing/fields.html#missing">take no space</a>.</li>
+<li><strong>The search goes to all of them.</strong> What was typed is cut by each tokenizer in its way. Since a word usually exists in one language only, the others find nothing and add nothing.</li>
+<li><strong>Rarity is counted by language</strong>, because it is counted by field. A word that is common in Spanish does not lose value because of the documents in English.</li>
+</ul>
+<p>If you know the language of the person, give its field more weight: <code>title_es:"luz";2 title_en:"luz"</code>.</p>
+
+<h2 id="unknown">If you do not know the language</h2>
+<ul>
+<li>Detect it when indexing. There are libraries for it, and with a paragraph of text they almost never fail.</li>
+<li>Or use one field for everything with a tokenizer that only <a href="../analysis/custom.html#plain">puts words in lower case</a>. <em>Lights</em> and <em>light</em> will be different words, and in exchange there is one field and nothing to detect.</li>
+</ul>
+
+<h2 id="others">Languages without a tokenizer</h2>
+<p>textiplex has <a href="../analysis/english.html">English</a> and <a href="../analysis/spanish.html">Spanish</a>. For the rest, start with the plain one, and add the endings that matter most in <a href="../analysis/custom.html#stemmer">a tokenizer of your own</a>.</p>
+</main>
+</body>
+</html>

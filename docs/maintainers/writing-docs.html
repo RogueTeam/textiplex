@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Writing documentation - textiplex</title>
+<meta name="description" content="How these pages are made, how to change one or add another, what is generated and checked, how they should sound, and how they are published." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="documentation, contributing to; GitHub Pages; docs, writing">Writing documentation</h1>
+<p class="lead">These pages are plain HTML, written by hand, without anything to install or to build. A test keeps them true: it runs their examples and their queries, and follows their links.</p>
+
+<h2 id="change">Change a page</h2>
+<ol>
+<li>Edit the <code>.html</code> file. Everything inside of <code>&lt;main&gt;</code> is the page.</li>
+<li>Run <code>go test ./docs -update</code>. It fills in what is generated, and says what is wrong.</li>
+<li>Open the file with a browser. It works from the folder, without a server.</li>
+<li>Look at <code>git diff docs</code>. If the results of a query changed and you did not expect it, you found something.</li>
+</ol>
+
+<h2 id="add" data-index="page, adding a">Add a page</h2>
+<p>Copy one that looks like what you want, in the directory of its section, and then:</p>
+<ul>
+<li class="check"><label><input type="checkbox" /> Change its <code>&lt;title&gt;</code>, its description and its <code>&lt;h1&gt;</code>. The title is the <code>&lt;h1&gt;</code> and <code>- textiplex</code>.</label></li>
+<li class="check"><label><input type="checkbox" /> Add it to <code>assets/nav.js</code>, in its place in the reading order. The sidebar, the links to the previous and next pages, and the home page come from there.</label></li>
+<li class="check"><label><input type="checkbox" /> Link it from the pages that talk about the same thing.</label></li>
+<li class="check"><label><input type="checkbox" /> Run <code>go test ./docs -update</code>.</label></li>
+</ul>
+<p>If it does not fit in any section, it is probably part of a page that exists.</p>
+
+<h2 id="pieces" data-index="HTML, of the documentation">The pieces</h2>
+<p>Every tag has to be closed, also <code>&lt;br /&gt;</code>, and <code>&amp;</code>, <code>&lt;</code> and <code>&gt;</code> are <code>&amp;amp;</code>, <code>&amp;lt;</code> and <code>&amp;gt;</code>. The test reads the pages as XML and says the line if one is not right.</p>
+
+<h3 id="headings">Headings</h3>
+<p><code>&lt;h2&gt;</code> and <code>&lt;h3&gt;</code> need an <code>id</code>, which is what others link to. Do not change one that exists.</p>
+<pre data-lang="html">&lt;h2 id="prefixes" data-index="prefix search; n-grams"&gt;Prefixes&lt;/h2&gt;</pre>
+<p><code>data-index</code> has the terms for the <a href="../a-z.html">index from A to Z</a>, separated by <code>;</code>. Think of the word that someone would look for, which many times is not the one of the heading.</p>
+
+<h3 id="examples" data-index="examples, in the documentation">Code that is checked</h3>
+<p>Do not write Go in the page. Write it as an <a href="https://go.dev/blog/examples">example</a> in one of the <code>examples_*_test.go</code> of <code>docs/</code>, where it is compiled and run, and include it by its name:</p>
+<pre data-lang="html">&lt;pre data-example="tags"&gt;&lt;/pre&gt;
+&lt;pre data-output="tags"&gt;&lt;/pre&gt;</pre>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Includes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tags</code></td>
+<td>The body of <code>Example_tags</code>. If it has the lines <code>// START</code> and <code>// END</code>, only what is between them</td>
+</tr>
+<tr>
+<td><code>func:Highlight</code></td>
+<td>A complete function, with its comment</td>
+</tr>
+<tr>
+<td><code>Product</code></td>
+<td>A type or a variable</td>
+</tr>
+<tr>
+<td><code>quickstart/main.go</code></td>
+<td>A complete file</td>
+</tr>
+<tr>
+<td><code>fields.TextField</code>, <code>storage.Storage.Load</code></td>
+<td>From the library: the comment and the signature</td>
+</tr>
+</tbody>
+</table>
+<p><code>data-output</code> is what the example prints, which <code>go test</code> compares with its <code>// Output:</code>.</p>
+<p>For something that cannot run, like a command or an incomplete fragment, use <code>data-lang</code> with <code>go</code>, <code>sh</code>, <code>diff</code> or <code>text</code>. It only decides the colors.</p>
+
+<h3 id="query-tables">Tables of queries</h3>
+<p>Each row has a query, an explanation, and an empty cell. The test runs the query on <a href="../searching/sample-library.html">the sample library</a> and writes the results in it:</p>
+<pre data-lang="html">&lt;table class="queries"&gt;
+&lt;thead&gt;&lt;tr&gt;&lt;th&gt;Query&lt;/th&gt;&lt;th&gt;Finds&lt;/th&gt;&lt;th&gt;Results&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;+old +guide&lt;/code&gt;&lt;/td&gt;&lt;td&gt;Documents with both&lt;/td&gt;&lt;td class="result"&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;</pre>
+<p>With <code>data-sort="year"</code>, <code>data-reverse="yes"</code> or <code>data-fuzzy="1"</code> in the <code>&lt;table&gt;</code>, all of its queries run like that. A table of class <code>tokens</code>, with <code>data-tokenizer="en"</code>, does the same with the terms of a text.</p>
+<p>Keep each row in one line.</p>
+
+<h3 id="remarks">Remarks</h3>
+<pre data-lang="html">&lt;aside&gt;
+&lt;strong&gt;A title&lt;/strong&gt;
+&lt;p&gt;Something useful that interrupts.&lt;/p&gt;
+&lt;/aside&gt;</pre>
+<p>With <code>class="careful"</code>, it is for something that loses data or time. One per page is a lot.</p>
+
+<h3 id="diagrams" data-index="diagrams; SVG">Diagrams</h3>
+<p>They are SVG inside of the page. Use the classes of <code>docs.css</code>, <code>box</code>, <code>fill</code>, <code>ink</code>, <code>red</code>, <code>soft</code>, and never a color, so that they work in light and in dark. Copy one of <a href="../start/concepts.html">How it works</a>.</p>
+
+<h2 id="generated">What is generated</h2>
+<p><code>go test ./docs -update</code> writes these, and without <code>-update</code> it fails if they are not up to date. Do not edit them:</p>
+<ul>
+<li>The content of <code>data-example</code> and <code>data-output</code>, and the cells of <code>class="result"</code>.</li>
+<li>The list of pages of <a href="../index.html#map">the home page</a>, from <code>nav.js</code> and the descriptions.</li>
+<li><a href="../a-z.html">The index from A to Z</a>, from the <code>data-index</code>.</li>
+<li><code>assets/search.js</code>, what the search box looks into.</li>
+</ul>
+<p>The test also fails if a link or an <code>id</code> does not exist, if a page is missing in <code>nav.js</code>, if something is loaded from another server, or if the library exports something that <a href="../reference/packages.html">the reference</a> does not have.</p>
+
+<h2 id="voice" data-index="style, of the documentation">How it should sound</h2>
+<ul>
+<li><strong>Start with what the reader needs</strong>, and leave the reasons for after. The first paragraph says what the page is for.</li>
+<li><strong>Short sentences, common words, and <em>you</em>.</strong> Many readers have English as a second language.</li>
+<li><strong>Say what does not work.</strong> Every page has the thing that surprises people. Look for it.</li>
+<li><strong>Every page is about one thing</strong>, and links to the rest instead of repeating it.</li>
+<li><strong>Do not promise.</strong> Numbers come from a measurement, and the page says of what.</li>
+<li>The words are the ones of <a href="../reference/glossary.html">the glossary</a>.</li>
+</ul>
+
+<h2 id="assets" data-index="docs.js; docs.css">The script and the style</h2>
+<p><code>assets/docs.js</code> adds everything around the text: the header, the sidebar, the search. <strong>Without it the pages are complete</strong>, only without colors. <code>assets/docs.css</code> is all of the style. They have no dependencies, and they should not.</p>
+<p>The look is an index card: white, with blue lines and a red one under the title. There are no boxes, shadows or decorations. If something needs to stand out, there is probably too much around it.</p>
+
+<h2 id="publish" data-index="GitHub Pages, publishing; deployment, of the documentation">Publish</h2>
+<p>GitHub Pages serves the folder as it is. In the settings of the repository, under <em>Pages</em>, choose <em>Deploy from a branch</em>, <code>main</code> and <code>/docs</code>. From then on, every push to <code>main</code> updates it. There is no workflow, and the empty file <code>.nojekyll</code> tells GitHub that there is nothing to build.</p>
+<p>It works in any other place that serves files, and in any folder, because <strong>every link is relative</strong>. Keep it that way.</p>
+</main>
+</body>
+</html>

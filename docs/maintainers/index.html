@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>For maintainers - textiplex</title>
+<meta name="description" content="Where to start if you are going to change textiplex: what the project protects, where everything is, and what a change has to have." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="contributing; maintainers">For maintainers</h1>
+<p class="lead">This part is about textiplex on the inside. It explains how each piece works and why it is like that, and then how to add new ones. If you only want to use it, you do not need any of it.</p>
+
+<h2 id="principles" data-index="principles; design decisions">What the project protects</h2>
+<p>textiplex exists because the other engines ran out of memory with the English Wikipedia. Everything else follows from being able to do that:</p>
+<ol>
+<li><strong>Files are immutable and mapped.</strong> An index is used as it is on disk. Nothing is decoded when opening it, and nothing is modified in place.</li>
+<li><strong>Records have a fixed size.</strong> That is what lets a table of the file be a slice of Go.</li>
+<li><strong>Memory is bounded.</strong> By the size of a batch when indexing, and by some buffers when merging. Never by the size of the index.</li>
+<li><strong>No interfaces and no layers.</strong> Concrete types and functions, that you can read from top to bottom. <a href="style.html">Code style</a> goes into it.</li>
+<li><strong>Who does not use something does not pay for it.</strong> Not in time, nor in memory, nor in the file. New things that cost are optional.</li>
+<li><strong>Linux only.</strong> Without exceptions for other systems, and without excuses to add them.</li>
+</ol>
+<p>These are not open to discussion as a side effect of another change. If one of them has to change, that is the change.</p>
+
+<h2 id="map-of-the-code" data-index="source code, map of">Where is everything?</h2>
+<table>
+<thead>
+<tr>
+<th>If you want to change</th>
+<th>Look at</th>
+<th>Explained in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>How documents become an index</td>
+<td><code>fields/</code>, <code>storage/storage.go</code></td>
+<td><a href="building.html">Inside indexing</a></td>
+</tr>
+<tr>
+<td>The file</td>
+<td><code>storage/headers.go</code>, <code>storage/storage.go</code></td>
+<td><a href="storage.html">Inside the file</a></td>
+</tr>
+<tr>
+<td>Merges, or what happens after a crash</td>
+<td><code>storage/merge.go</code>, <code>writer.go</code>, <code>storage/atomic.go</code></td>
+<td><a href="merging.html">Inside merging</a></td>
+</tr>
+<tr>
+<td>What a query finds</td>
+<td><code>dorks/</code>, <code>query/searcher_filter.go</code>, <code>query/clause.go</code></td>
+<td><a href="querying.html">Inside a query</a></td>
+</tr>
+<tr>
+<td>The order of the results</td>
+<td><code>query/searcher_*.go</code>, <code>query/bm5_acc_scalar.go</code></td>
+<td><a href="scoring.html">Inside scoring</a></td>
+</tr>
+<tr>
+<td>How words are cut</td>
+<td><code>tokenizer/</code></td>
+<td><a href="../analysis/tokenizers.html">Tokenizers</a></td>
+</tr>
+<tr>
+<td>This documentation</td>
+<td><code>docs/</code></td>
+<td><a href="writing-docs.html">Writing documentation</a></td>
+</tr>
+</tbody>
+</table>
+<p>And to add something, there is a guide for each case, with code that works:</p>
+<ul>
+<li><a href="../extending/new-field.html">A new kind of field</a></li>
+<li><a href="../extending/new-tokenizer.html">A new tokenizer</a></li>
+<li><a href="../extending/new-syntax.html">New query syntax</a></li>
+<li><a href="../extending/new-score.html">A new score</a></li>
+<li><a href="../extending/new-format.html">A new file version</a></li>
+</ul>
+
+<h2 id="first-hour" data-index="development environment">The first hour</h2>
+<pre data-lang="sh">git clone https://github.com/RogueTeam/textiplex
+cd textiplex
+go vet ./... &amp;&amp; go test -short ./...</pre>
+<p>Then read, in this order: <a href="../start/concepts.html">How it works</a>, <a href="architecture.html">Architecture</a>, and the page about the part you are going to change. The code has few comments about <em>what</em> it does and many about <em>why</em>. They are worth reading.</p>
+<p>There is also <code>CLAUDE.md</code>, at the root of the repository. It has the rules of these pages in short, for agents and for people in a hurry.</p>
+
+<h2 id="checklist" data-index="checklist; pull request">Before sending a change</h2>
+<ul>
+<li class="check"><label><input type="checkbox" /> <code>gofmt -l .</code> prints nothing new, and <code>go vet ./...</code> neither.</label></li>
+<li class="check"><label><input type="checkbox" /> <code>go test ./...</code> passes. If you touched <code>storage</code> or <code>query</code>, <a href="testing.html#fuzz">the fuzzer</a> also ran for a while.</label></li>
+<li class="check"><label><input type="checkbox" /> There is a test that fails without your change.</label></li>
+<li class="check"><label><input type="checkbox" /> The allocations of the benchmarks <a href="measuring.html#budgets">did not go up</a>.</label></li>
+<li class="check"><label><input type="checkbox" /> If a loop changed, you <a href="measuring.html#compare">measured before and after</a>, and the message says what got worse too.</label></li>
+<li class="check"><label><input type="checkbox" /> The documentation says what the code does. <code>go test ./docs</code> checks part of it.</label></li>
+<li class="check"><label><input type="checkbox" /> The commit is <a href="releases.html#commits">one change</a>, with its <code>feat:</code> or <code>fix:</code>.</label></li>
+</ul>
+</main>
+</body>
+</html>

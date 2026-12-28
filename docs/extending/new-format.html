@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>A new file version - textiplex</title>
+<meta name="description" content="Change what is in the file without breaking anybody&#x27;s index, following the steps that version 3 took to store positions." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="file version, adding one; file format, changing it; compatibility, adding a version">A new file version</h1>
+<p class="lead">Files live longer than programs. An index written today has to open in all the releases that come later, so what you add to the format stays forever. This guide follows the last change that was made: positions, which are version 3.</p>
+
+<h2 id="needed">1. Is it needed?</h2>
+<p>Probably not. Before touching the file:</p>
+<ul>
+<li><strong>Can it be a term?</strong> Another language, a kind of value, a number to sort by: they are all terms, and the file does not know anything about them.</li>
+<li><strong>Can it be computed when opening?</strong> Only if it takes the same time with 1 GB and with 70 GB.</li>
+<li><strong>Can it be somewhere else?</strong> The texts are in your database, and it is fine.</li>
+</ul>
+<p>Positions passed the three questions. They cannot be deduced from anything that was in the file, and a phrase needs them for every document.</p>
+
+<h2 id="design">2. Design it</h2>
+<ul>
+<li><strong>Records of a fixed size</strong>, only with numbers and arrays, and with their padding written down. <a href="../maintainers/storage.html#mapping">Why</a>.</li>
+<li><strong>Regions that end in a multiple of 8 bytes.</strong> What comes next can start with a <code>uint64</code>. Positions and offsets are numbers of 4 bytes, but there is always the same amount of both.</li>
+<li><strong>Their size has to be known before writing them.</strong> A merge writes several regions at the same time, each one in its place.</li>
+<li><strong>It costs nothing to who does not use it.</strong> Not a byte in the file, and not an allocation in memory.</li>
+</ul>
+<p>Then write down how much it takes, before writing code. For positions it was 8 bytes for each word of the text, and 16 for each 64 token frequencies. The index of a text grows two or three times. That number is what made them optional.</p>
+
+<h2 id="version">3. The version</h2>
+<p>Any change, however small, needs a new number. The format changed several times <a href="../reference/file-format.html#versions">before v1.9.0</a> without one, and those files cannot be told from a damaged one.</p>
+<p>In <code>storage/headers.go</code>, a constant at the end, with what it adds:</p>
+<pre data-lang="go">	// Adds where every token occurs: the number of positions (8B) after the
+	// Header, and the position blocks, positions and offsets tables after the
+	// token frequencies.
+	VersionV3
+)
+const CurrentVersion = VersionV3</pre>
+<p><strong>It is only written when the file has something of it.</strong> In <code>save</code>, and the same in <code>Merge</code>:</p>
+<pre data-lang="go">totalPositions := uint64(len(s.Positions))
+if totalPositions &gt; 0 {
+	header.Version = VersionV3
+}</pre>
+<p>An index without positions is still a version 2 file, byte for byte. Whoever updates textiplex and does not use the new thing can go back at any time. Whoever does use it gets <code>ErrUnsupportedVersion</code> in the old one, which is a clear error, and not wrong results.</p>
+
+<h2 id="read">4. Read it</h2>
+<p>In <code>mapTables</code>, at its place in the file. The new version goes in the <code>case</code> of the ones with a footer, and then:</p>
+<pre data-lang="go">if header.Version &gt;= VersionV3 {
+	positions, err = mapSlice[uint32](&amp;rest, totalPositions, "positions")
+	if err != nil {
+		return err
+	}
+}</pre>
+<ul>
+<li><code>&gt;=</code>, and not <code>==</code>. Version 4 will have positions too.</li>
+<li><code>mapSlice</code> checks that the table fits in what is left of the file.</li>
+<li><strong>Do not go through its content.</strong> Opening an index does not read it.</li>
+</ul>
+
+<h2 id="write">5. Write it</h2>
+<p><code>save</code> writes it at the same place, with <code>pointers.UnsafeSliceBytes</code>. If the new regions are in another order here and in <code>mapTables</code>, the first test will say so.</p>
+
+<h2 id="build">6. Build it</h2>
+<p><code>buildFrom</code> counts first, makes each table with a single allocation, and then fills them in. It also adds the new bytes to <code>s.Size</code>, which is what <a href="../indexing/batches.html"><code>Batch.Full</code></a> and the logs of an application trust.</p>
+<p>It is also the place to reject what is wrong. Everything that comes later believes what is in the tables. Positions that did not match their text would point to the wrong word forever, so there is <code>ErrInvalidPositions</code>.</p>
+
+<h2 id="merge">7. Merge it</h2>
+<p>The hardest part, and the one to think about first. Answer this on paper:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>For positions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>How large is it going to be?</td>
+<td>As many as in A, plus as many as in B</td>
+</tr>
+<tr>
+<td>What changes in what comes from B?</td>
+<td>Nothing. They do not mention documents. If they did, <a href="../maintainers/merging.html#merge">all of them would grow</a></td>
+</tr>
+<tr>
+<td>And if only one of the two has it?</td>
+<td>The bits of the other one stay unset</td>
+</tr>
+<tr>
+<td>How much memory does it take?</td>
+<td>Three buffers of 1 MB, for any size</td>
+</tr>
+</tbody>
+</table>
+<p><strong>A merge cannot have anything in memory for each term or for each document.</strong> If your design needs it, change the design.</p>
+<p>Then compare the time: <code>go test -run '^$' -bench Merge -benchmem ./storage</code>. Without the new thing, it has to be the same as before.</p>
+
+<h2 id="access">8. Reach it</h2>
+<p>A method that returns a view of the table, and that checks every number that came from the file before using it:</p>
+<pre data-example="storage.Storage.PositionsOf">// PositionsOf returns where token occurs in the document of its i-th frequency,
+// FrequenciesOf(token)[i]: the index of every occurrence among the tokens of
+// the field, ascending, and its byte offset in the text of the field. Both are
+// nil if the document was indexed without positions, or if they lie outside the
+// storage (a damaged file).
+func (s *Storage) PositionsOf(token *Token, i int) (positions, offsets []uint32)</pre>
+<p>If something does not fit, it returns nothing. A damaged file may lose results, and <strong>it can never stop the program</strong>.</p>
+
+<h2 id="verify">9. Verify it</h2>
+<p>Every rule of the new part goes in <code>Verify</code>, one by one. For positions:</p>
+<ul>
+<li>Each block starts where the previous one ended.</li>
+<li>All the positions belong to a token frequency, and there are as many offsets.</li>
+<li>The ones of a word in a document go up.</li>
+</ul>
+<p><code>Merge</code> checks what it depends on as well. It is about to delete the originals.</p>
+
+<h2 id="tests">10. Tests</h2>
+<ul>
+<li class="check"><label><input type="checkbox" /> <a href="../maintainers/testing.html#paths">Every path that a file can go through</a>, with random documents, and against their texts.</label></li>
+<li class="check"><label><input type="checkbox" /> Without the new thing, the version is the previous one, and the file is <strong>the same as before, byte for byte</strong>.</label></li>
+<li class="check"><label><input type="checkbox" /> Files of all the previous versions open, search and merge. <code>toV1</code>, in <code>claude/reviews</code>, makes one of version 1 out of another.</label></li>
+<li class="check"><label><input type="checkbox" /> The last release says <code>ErrUnsupportedVersion</code> when it opens a new file. Do it once by hand.</label></li>
+<li class="check"><label><input type="checkbox" /> Damage each table on purpose: <code>Verify</code> says it, <code>Merge</code> refuses, and nothing panics.</label></li>
+<li class="check"><label><input type="checkbox" /> Add it to <code>fuzzSeedIndex</code>, and let <a href="../maintainers/testing.html#fuzz">the fuzzer</a> run for a good while.</label></li>
+</ul>
+
+<h2 id="rest">11. Everything else</h2>
+<ul>
+<li class="check"><label><input type="checkbox" /> <a href="../reference/file-format.html">File format</a> and <code>storage/README.md</code>, with every byte.</label></li>
+<li class="check"><label><input type="checkbox" /> <a href="../maintainers/storage.html">Inside the file</a>: why it is like that, and what else was tried.</label></li>
+<li class="check"><label><input type="checkbox" /> <a href="../operating/memory.html">The size of an index</a>, if it changes.</label></li>
+<li class="check"><label><input type="checkbox" /> A commit that starts with <code>feat:</code>. It is <strong>not</strong> a <a href="../maintainers/releases.html#major">major version</a>: no program has to change.</label></li>
+</ul>
+</main>
+</body>
+</html>

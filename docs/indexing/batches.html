@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Batches - textiplex</title>
+<meta name="description" content="Collect documents in memory and write them as a segment: how big a batch should be, how much memory it needs, and what pools are for." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="batch; Batch.Size">Batches</h1>
+<p class="lead">A batch is a group of documents in memory, on their way to a segment. Its size is the one decision that controls how much memory indexing takes.</p>
+<pre data-example="batches">writer := textiplex.Writer{Directory: directory, TemporaryDirectory: directory}
+tokens := pool.New[storage.TokenDefinition](4096)
+defs := pool.New[storage.FieldDefinition](1024)
+batch := fields.NewBatch(1024)
+
+flush := func() (err error) {
+	if len(batch.Documents) == 0 {
+		return nil
+	}
+	err = writer.Batch(batch)
+	batch.Reset()
+	return err
+}
+for id, text := range documents {
+	body := defs.Get()
+	size := fields.TextField(body, tokens, "body", []byte(text), en.Tokenizer)
+	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(fmt.Append(nil, id))}, size, body)
+
+	if batch.Size &gt;= maxBatchSize {
+		if err := flush(); err != nil {
+			fmt.Println(err)
+			return
+		}
+	}
+}
+if err := flush(); err != nil {
+	fmt.Println(err)
+	return
+}</pre>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"fmt"
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+)</pre>
+</details>
+<p><code>batch.Insert</code> takes the id of the document, the memory of its fields and the fields. <code>Reset</code> empties the batch for the next documents, once <code>writer.Batch</code> has returned.</p>
+
+<h2 id="size" data-index="memory, while indexing">How big</h2>
+<p><code>batch.Size</code> adds up what the documents take. Write the batch when it goes over the limit you choose:</p>
+<ul>
+<li><strong>Bigger batches index faster</strong>, because there are fewer segments to merge.</li>
+<li><strong>Writing a batch takes about 3 times its <code>Size</code> in memory</strong>, counting the texts and the batch itself. For a batch of 1 GB, count on 3 GB.</li>
+<li><strong>Every batch that is being written at the same time counts.</strong> Four goroutines with batches of 1 GB need 12 GB.</li>
+</ul>
+<p>So divide: the memory you can spend, by three, by the number of goroutines. The complete English Wikipedia was indexed with batches of 1 GB. For most collections, batches of 100 to 250 MB are more than enough.</p>
+<p>Do not write a segment per document. It works, but every segment is a file, synced to disk, that has to be merged later.</p>
+
+<h2 id="pools" data-index="pools; pool.New">Pools</h2>
+<p><code>fields</code> asks for two small structures per field and per different token. A pool takes them from pages of many at a time, so that indexing does not spend its time asking for memory:</p>
+<pre data-lang="go">tokens := pool.New[storage.TokenDefinition](4096) // how many per page
+defs := pool.New[storage.FieldDefinition](1024)</pre>
+<ul>
+<li>A pool only gives. There is nothing to return: when a batch is written and forgotten, the garbage collector takes its pages.</li>
+<li>Keep using the same pools for all your batches.</li>
+<li>A pool is not safe for several goroutines. Make one of each per goroutine.</li>
+</ul>
+<p>The size of the page is not critical. With pages much larger than what a batch uses, some memory is wasted; with very small ones, you lose the advantage.</p>
+
+<h2 id="rules">Rules</h2>
+<ul>
+<li><strong>A batch belongs to one goroutine.</strong> Give each one its own, as in <a href="writer.html#concurrency">writing and merging</a>.</li>
+<li><strong>Texts and values have to stay as they are until <code>writer.Batch</code> returns.</strong> The fields <a href="text.html#aliasing">point into them</a>.</li>
+<li><strong>Do not write an empty batch.</strong> It makes a segment without documents: harmless, and useless.</li>
+<li><strong>Inside a batch, the order of insertion is the order of the index</strong>, and documents with the same score come out in it. If you insert the newest first, ties go to the newest. Between batches the order depends on how they were merged.</li>
+</ul>
+</main>
+</body>
+</html>

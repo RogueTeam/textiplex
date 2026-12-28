@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Glossary - textiplex</title>
+<meta name="description" content="The words of this documentation and of the code, each one in a sentence." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="glossary; terminology">Glossary</h1>
+<p class="lead">The words that this documentation and the code use, and what they mean here.</p>
+<dl>
+<dt><strong>Analyze</strong></dt>
+<dd>Turn a value into <a href="#term">terms</a> with a <a href="#tokenizer">tokenizer</a>. It happens when indexing and when searching.</dd>
+<dt><strong>Batch</strong></dt>
+<dd>A group of documents in memory, before becoming a <a href="#segment">segment</a>. <a href="../indexing/batches.html">Batches</a>.</dd>
+<dt><strong>BM25</strong></dt>
+<dd>The formula that ranks documents by how rare the words are, how many times they occur and how long the text is. <a href="../searching/ranking.html">Ranking</a>.</dd>
+<dt><strong>Boost</strong>, or weight</dt>
+<dd>A number that multiplies what a part of a query counts. <code>fox;3</code>.</dd>
+<dt><strong>Clause</strong></dt>
+<dd>A list of conditions of a query with the same role: Musts, Shoulds or MustNots.</dd>
+<dt><strong>Document</strong></dt>
+<dd>An id and a set of <a href="#field">fields</a>. What a search finds.</dd>
+<dt><strong>Dork</strong></dt>
+<dd>In the code, one term of a query string with everything around it: <code>+title:fox;2</code>. The package that reads them is <a href="dorks.html"><code>dorks</code></a>.</dd>
+<dt><strong>Document index</strong>, or number</dt>
+<dd>The place of a document in the index, from 0. It changes when merging, so it never leaves the library: applications use ids.</dd>
+<dt id="field"><strong>Field</strong></dt>
+<dd>A name and the terms of a value. <a href="../indexing/fields.html">Fields</a>.</dd>
+<dt><strong>Frequency</strong></dt>
+<dd>How many times a term occurs in a field of a document.</dd>
+<dt><strong>Fuzzy term</strong></dt>
+<dd>A term of a query that also finds the ones that look like it. <a href="../searching/fuzzy.html">Fuzzy terms</a>.</dd>
+<dt><strong>Gap</strong></dt>
+<dd>How many places the words of a phrase are out of position. <a href="../searching/phrases.html#score">Phrases</a>.</dd>
+<dt><strong>IDF</strong>, inverse document frequency</dt>
+<dd>How rare a term is. The first part of BM25.</dd>
+<dt><strong>Index</strong></dt>
+<dd>A directory with a segment that a <a href="#reader">reader</a> can open. Also, that segment.</dd>
+<dt><strong>Inverted index</strong></dt>
+<dd>The list of documents of each term, instead of the list of terms of each document.</dd>
+<dt><strong>Merge</strong></dt>
+<dd>Make one segment of two. <a href="../indexing/writer.html#merge">Merging</a>.</dd>
+<dt><strong>Must, Should, MustNot</strong></dt>
+<dd>The three roles of a condition. In a query string, <code>+</code>, nothing and <code>-</code>.</dd>
+<dt><strong>Offset</strong></dt>
+<dd>The byte of the text where a word starts.</dd>
+<dt><strong>Page cache</strong></dt>
+<dd>The memory where the system keeps the parts of the files that were read. <a href="../operating/memory.html#reading">Memory</a>.</dd>
+<dt><strong>Phrase</strong></dt>
+<dd>Several words that are better together. <a href="../searching/phrases.html">Phrases</a>.</dd>
+<dt><strong>Pool</strong></dt>
+<dd>A source of memory in large pages, for the many small structures of indexing. <a href="../indexing/batches.html#pools">Pools</a>.</dd>
+<dt><strong>Position</strong></dt>
+<dd>The index of a word among the ones of its text, from 0. <a href="../indexing/positions.html">Positions</a>.</dd>
+<dt><strong>Posting list</strong></dt>
+<dd>The documents of a term, as a <a href="#roaring">roaring bitmap</a>.</dd>
+<dt id="reader"><strong>Reader</strong></dt>
+<dd>What opens an index and searches in it. <a href="../searching/reader.html">Reader</a>.</dd>
+<dt id="roaring"><strong>Roaring bitmap</strong></dt>
+<dd>A set of numbers that takes little space and is fast to combine with others. <a href="https://roaringbitmap.org">roaringbitmap.org</a>.</dd>
+<dt id="segment"><strong>Segment</strong></dt>
+<dd>A file with a complete index of some documents. <a href="../start/concepts.html#segments">How it works</a>.</dd>
+<dt><strong>Stemming</strong></dt>
+<dd>Taking off the endings of words so that their forms are the same term. <a href="../analysis/english.html">English</a>.</dd>
+<dt><strong>Stop word</strong></dt>
+<dd>A word so common that it is not worth indexing. <a href="../indexing/text.html#stop-words">Stop words</a>.</dd>
+<dt id="term"><strong>Term</strong></dt>
+<dd>Each different value that a field can be searched by. In a text, its words.</dd>
+<dt><strong>Token</strong></dt>
+<dd>Each word that the tokenizer returns, repeated or not. In the code, <code>storage.Token</code> is a <a href="#term">term</a> of the index.</dd>
+<dt id="tokenizer"><strong>Tokenizer</strong></dt>
+<dd>The function that turns a value into tokens. <a href="../analysis/tokenizers.html">Tokenizers</a>.</dd>
+</dl>
+</main>
+</body>
+</html>

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>How it works - textiplex</title>
+<meta name="description" content="The inverted index, documents, fields, segments and what a search does: the ideas behind the rest of the documentation." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="inverted index; concepts">How it works</h1>
+<p class="lead">textiplex keeps, for every word, the list of documents that have it. A search looks up a few of those lists and combines them. This page has the handful of ideas that the rest of the documentation takes for granted.</p>
+
+<h2 id="terms" data-index="term; token; posting list">From text to terms</h2>
+<p>When you index a text, a <em>tokenizer</em> cuts it into <em>tokens</em>: its words, in lower case and without some of their endings. For every different token, or <em>term</em>, the index stores which documents have it and how many times. If you ask for it, also <a href="../indexing/positions.html">where</a>.</p>
+<figure>
+<div class="card">
+<div class="texts">
+<p><b>A</b> <ruby>New<rt>0</rt></ruby> <ruby>ideas<rt>1</rt></ruby> <ruby>from<rt>2</rt></ruby> <ruby>old<rt>3</rt></ruby> <ruby>York<rt>4</rt></ruby></p>
+<p><b>B</b> <ruby>Flights<rt>0</rt></ruby> <ruby>to<rt>1</rt></ruby> <ruby>New<rt>2</rt></ruby> <ruby>York<rt>3</rt></ruby></p>
+<p><b>C</b> <ruby>York<rt>0</rt></ruby>, <ruby>the<rt>1</rt></ruby> <ruby>new<rt>2</rt></ruby> <ruby>city<rt>3</rt></ruby></p>
+</div>
+<table>
+<thead><tr><th>Term</th><th>Documents, and where</th></tr></thead>
+<tbody>
+<tr><td>city</td><td>C 3</td></tr>
+<tr><td>flight</td><td>B 0</td></tr>
+<tr><td>from</td><td>A 2</td></tr>
+<tr><td>idea</td><td>A 1</td></tr>
+<tr><td><strong>new</strong></td><td>A 0, B 2, C 2</td></tr>
+<tr><td>old</td><td>A 3</td></tr>
+<tr><td>the</td><td>C 1</td></tr>
+<tr><td>to</td><td>B 1</td></tr>
+<tr><td><strong>york</strong></td><td>A 4, B 3, C 0</td></tr>
+</tbody>
+</table>
+</div>
+<figcaption>Three documents and their index. It is the index at the end of a book, with documents instead of pages.</figcaption>
+</figure>
+<p>To answer <code>new york</code>, textiplex looks up two terms and joins their lists. It never opens the documents, so what a search costs depends on how many documents have its terms and not on how much text you indexed.</p>
+<p>The list of documents of a term is called its <em>posting list</em>.</p>
+<p><strong>A search only finds terms.</strong> The query is cut by the same tokenizer, and a word matches if the result is the same term: <code>Ideas</code> finds <code>idea</code> because both end up as <code>idea</code>. This is why the reader has to know <a href="../searching/reader.html#tokenizers">how each field was analyzed</a>.</p>
+
+<h2 id="documents" data-index="document; field; document id">Documents, fields and ids</h2>
+<ul>
+<li>A <strong>document</strong> is an id and a set of fields. The id is yours: up to 128 bytes, usually the key of the document in your database. Give each document a different one. textiplex does not check it, and returns two documents with the same id as two results.</li>
+<li>A <strong>field</strong> is a name and the terms of a value. Each field has its own terms: <code>title:york</code> and <code>author:york</code> are different lists. There is no schema. A document has the fields you give it, and an index has the fields its documents have.</li>
+<li><strong>Nothing else is stored.</strong> The index keeps neither the text nor the values, only their terms. A search returns ids, and your program reads the documents wherever it keeps them.</li>
+</ul>
+
+<h2 id="segments" data-index="segment; merge">Segments</h2>
+<figure>
+<div class="scroll">
+<svg class="wide" viewBox="0 0 760 232" role="img" aria-label="Documents are collected in batches, every batch is written as a segment, segments are merged into one, and a reader opens it">
+<text class="soft small" x="62" y="20" text-anchor="middle">your program</text>
+<text class="mono" x="300" y="20" text-anchor="middle">Writer.Batch</text>
+<text class="mono" x="480" y="20" text-anchor="middle">Writer.Merge</text>
+<text class="mono" x="662" y="20" text-anchor="middle">Reader.Reset</text>
+<rect class="box" x="2" y="98" width="120" height="44" />
+<text x="62" y="117" text-anchor="middle">Documents</text>
+<text class="soft small" x="62" y="135" text-anchor="middle">text and values</text>
+<rect class="box" x="166" y="44" width="92" height="32" />
+<text x="212" y="65" text-anchor="middle">Batch</text>
+<path class="ink" d="M122 120L159.4 66.6" />
+<path class="tip" d="M164.0 60.0L162.7 68.8L156.1 64.3Z" />
+<rect class="fill" x="306" y="44" width="92" height="32" />
+<text x="352" y="65" text-anchor="middle">Segment</text>
+<path class="ink" d="M258 60L296.0 60.0" />
+<path class="tip" d="M304.0 60.0L296.0 64.0L296.0 56.0Z" />
+<rect class="box" x="166" y="92" width="92" height="32" />
+<text x="212" y="113" text-anchor="middle">Batch</text>
+<path class="ink" d="M122 120L156.3 110.2" />
+<path class="tip" d="M164.0 108.0L157.4 114.0L155.2 106.4Z" />
+<rect class="fill" x="306" y="92" width="92" height="32" />
+<text x="352" y="113" text-anchor="middle">Segment</text>
+<path class="ink" d="M258 108L296.0 108.0" />
+<path class="tip" d="M304.0 108.0L296.0 112.0L296.0 104.0Z" />
+<rect class="box" x="166" y="140" width="92" height="32" />
+<text x="212" y="161" text-anchor="middle">Batch</text>
+<path class="ink" d="M122 120L157.9 150.8" />
+<path class="tip" d="M164.0 156.0L155.3 153.8L160.5 147.8Z" />
+<rect class="fill" x="306" y="140" width="92" height="32" />
+<text x="352" y="161" text-anchor="middle">Segment</text>
+<path class="ink" d="M258 156L296.0 156.0" />
+<path class="tip" d="M304.0 156.0L296.0 160.0L296.0 152.0Z" />
+<rect class="box" x="166" y="188" width="92" height="32" />
+<text x="212" y="209" text-anchor="middle">Batch</text>
+<path class="ink" d="M122 120L160.4 196.8" />
+<path class="tip" d="M164.0 204.0L156.8 198.6L164.0 195.1Z" />
+<rect class="fill" x="306" y="188" width="92" height="32" />
+<text x="352" y="209" text-anchor="middle">Segment</text>
+<path class="ink" d="M258 204L296.0 204.0" />
+<path class="tip" d="M304.0 204.0L296.0 208.0L296.0 200.0Z" />
+<rect class="fill" x="446" y="68" width="92" height="32" />
+<text x="492" y="89" text-anchor="middle">Segment</text>
+<rect class="fill" x="446" y="164" width="92" height="32" />
+<text x="492" y="185" text-anchor="middle">Segment</text>
+<path class="ink" d="M398 60L436.7 76.8" />
+<path class="tip" d="M444.0 80.0L435.1 80.5L438.3 73.1Z" />
+<path class="ink" d="M398 108L436.7 91.2" />
+<path class="tip" d="M444.0 88.0L438.3 94.9L435.1 87.5Z" />
+<path class="ink" d="M398 156L436.7 172.8" />
+<path class="tip" d="M444.0 176.0L435.1 176.5L438.3 169.1Z" />
+<path class="ink" d="M398 204L436.7 187.2" />
+<path class="tip" d="M444.0 184.0L438.3 190.9L435.1 183.5Z" />
+<rect class="fill" x="566" y="116" width="92" height="32" />
+<text x="612" y="137" text-anchor="middle">Segment</text>
+<path class="red" d="M566 148H658" />
+<path class="ink" d="M538 84L560.4 115.5" />
+<path class="tip" d="M565.0 122.0L557.1 117.8L563.6 113.2Z" />
+<path class="ink" d="M538 180L560.4 148.5" />
+<path class="tip" d="M565.0 142.0L563.6 150.8L557.1 146.2Z" />
+<rect class="box" x="692" y="110" width="66" height="44" />
+<text x="725" y="137" text-anchor="middle">Reader</text>
+<path class="ink" d="M658 132L682.0 132.0" />
+<path class="tip" d="M690.0 132.0L682.0 136.0L682.0 128.0Z" />
+</svg>
+</div>
+<figcaption>The life of an index. A segment is a file that never changes once it is written: merging reads two and writes a new one.</figcaption>
+</figure>
+<ul>
+<li>A <strong>batch</strong> is a group of documents in memory. Writing it makes one <strong>segment</strong>: a file with a complete index of those documents.</li>
+<li><strong>Merging</strong> joins segments two by two until there is only one. A reader opens a directory with exactly one segment.</li>
+<li><strong>Files never change.</strong> That is what makes them safe to share, to copy and to read while something else is being written. The price is that there is no way to edit a document in place: see <a href="../indexing/updates.html">updates and deletes</a>.</li>
+</ul>
+<p>Indexing in batches is what keeps memory bounded. The size of a batch is up to you, and merging needs little memory whatever the size of the segments.</p>
+
+<h2 id="search" data-index="matching; posting lists, combining">What a search does</h2>
+<figure>
+<div class="scroll">
+<svg class="wide" viewBox="0 0 760 150" role="img" aria-label="A query string is parsed and analyzed, posting lists decide what matches, BM25 ranks it and the ids come out">
+<rect class="box" x="2" y="40" width="132" height="56" />
+<text x="68" y="65" text-anchor="middle">Parse</text>
+<text class="soft small" x="68" y="83" text-anchor="middle">+title:harbor maps</text>
+<path class="ink" d="M134 68L149.0 68.0" />
+<path class="tip" d="M157.0 68.0L149.0 72.0L149.0 64.0Z" />
+<rect class="box" x="158" y="40" width="132" height="56" />
+<text x="224" y="65" text-anchor="middle">Analyze</text>
+<text class="soft small" x="224" y="83" text-anchor="middle">harbor, map</text>
+<path class="ink" d="M290 68L305.0 68.0" />
+<path class="tip" d="M313.0 68.0L305.0 72.0L305.0 64.0Z" />
+<rect class="fill" x="314" y="40" width="132" height="56" />
+<text x="380" y="65" text-anchor="middle">Match</text>
+<text class="soft small" x="380" y="83" text-anchor="middle">lists of documents</text>
+<path class="ink" d="M446 68L461.0 68.0" />
+<path class="tip" d="M469.0 68.0L461.0 72.0L461.0 64.0Z" />
+<rect class="fill" x="470" y="40" width="132" height="56" />
+<text x="536" y="65" text-anchor="middle">Rank</text>
+<text class="soft small" x="536" y="83" text-anchor="middle">BM25, or a field</text>
+<path class="ink" d="M602 68L617.0 68.0" />
+<path class="tip" d="M625.0 68.0L617.0 72.0L617.0 64.0Z" />
+<rect class="box" x="626" y="40" width="132" height="56" />
+<text x="692" y="65" text-anchor="middle">Read ids</text>
+<text class="soft small" x="692" y="83" text-anchor="middle">one by one</text>
+<text class="soft small" x="68" y="122" text-anchor="middle">the query string</text>
+<text class="soft small" x="224" y="122" text-anchor="middle">tokenizer of the field</text>
+<text class="soft small" x="458" y="122" text-anchor="middle">reads the index, never the documents</text>
+<text class="soft small" x="692" y="122" text-anchor="middle">only the ones you take</text>
+</svg>
+</div>
+<figcaption>What happens in a search. Matching and ranking are separate steps: the first one decides which documents come back, the second one only their order.</figcaption>
+</figure>
+<ol>
+<li><strong>Parse.</strong> The query string becomes a list of conditions. <a href="../searching/query-language.html">Query language</a>.</li>
+<li><strong>Analyze.</strong> The tokenizer of each field cuts the values into terms.</li>
+<li><strong>Match.</strong> The posting lists are intersected, joined and subtracted. The result is a set of documents, without any order.</li>
+<li><strong>Rank.</strong> Every document of the set gets a score, from <a href="../searching/ranking.html">BM25</a> or from the <a href="../searching/sorting.html">value of a field</a>.</li>
+<li><strong>Read the ids.</strong> Your program takes them one by one, best first, and stops when it has enough.</li>
+</ol>
+
+<h2 id="mapped" data-index="mmap; memory map; page cache">An index is a mapped file</h2>
+<p>Opening an index does not read it. The file is mapped into memory and its tables are used right where they are, without decoding anything. Three things follow:</p>
+<ul>
+<li>Opening an index of many gigabytes takes milliseconds.</li>
+<li>What queries read stays in the page cache of the system. It uses memory that is free, and the system takes it back whenever something else needs it.</li>
+<li>Several processes that open the same index share that memory.</li>
+</ul>
+<p>A search is fast when the pages it needs are in memory, and the first one after starting may have to read them from disk. <a href="../operating/memory.html">Memory and disk</a> goes into detail.</p>
+</main>
+</body>
+</html>

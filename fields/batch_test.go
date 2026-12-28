@@ -5,10 +5,10 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/RogueTeam/textiplex/fields"
-	"github.com/RogueTeam/textiplex/pool"
-	"github.com/RogueTeam/textiplex/storage"
-	"github.com/RogueTeam/textiplex/testsuite"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/testsuite"
 	"github.com/stretchr/testify/assert"
 )
 

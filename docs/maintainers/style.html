@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Code style - textiplex</title>
+<meta name="description" content="How code is written here and why: no interfaces, few functions, named results, errors, comments and names, with examples of each." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="code style; conventions; interfaces, there are none">Code style</h1>
+<p class="lead">The code is meant to be read from top to bottom by someone who has never seen it. When you have two ways of writing something, choose the boring one.</p>
+
+<h2 id="interfaces" data-index="abstractions, there are none">No interfaces, no layers</h2>
+<p>There is not a single interface in the library, apart from the constraints of the generic functions. Not because they are bad, but because of what they hide: which code runs, how much it allocates, and where the memory is.</p>
+<pre data-lang="go">// Not here
+type Scorer interface{ Score(doc uint32) float32 }
+func rank(ctx *QueryContext, scorer Scorer)
+// Here
+func (s *Searcher) BM25Score(ctx *QueryContext, qs []*SimpleQuery)
+func (s *Searcher) FieldScore(ctx *QueryContext, fieldHash uint64)</pre>
+<ul>
+<li><strong>A structure is configured by setting its fields</strong>, and its zero value works. No option functions, no builders, no <code>NewXWithY</code>.</li>
+<li><strong>Behavior that has to be passed is a function type</strong>, like <code>tokenizer.Tokenizer</code>.</li>
+<li><strong>No getters.</strong> If something can be read, it is exported.</li>
+<li><strong>No type that only wraps another one.</strong></li>
+</ul>
+<p>If you feel the need of an interface because there are two versions of something, write an <code>if</code>, or two functions.</p>
+
+<h2 id="functions" data-index="functions, when to extract them; helpers">Few functions</h2>
+<p><code>Merger.Merge</code> has 600 lines and <code>buildFrom</code> has 300. It is on purpose. What they do is a sequence, and reading a sequence is easier in one place than in fifteen.</p>
+<ul>
+<li><strong>A step that is used once stays where it is used</strong>, no matter how long the function gets.</li>
+<li><strong>Extract a function when two places call it today.</strong> Not because it may be useful later.</li>
+<li><strong>Repeating a loop is better than a parameter that changes what it does.</strong> <code>TextField</code> and <code>TextFieldWithPositions</code> are almost the same, and each one can be read without thinking about the other.</li>
+<li><strong>Do not leave functions that nobody calls.</strong></li>
+</ul>
+<p>A comment that says what the next lines do does the work of the name of a function, and you do not have to go anywhere to read them.</p>
+
+<h2 id="shape">The shape of the code</h2>
+<pre data-lang="go">func (s *Storage) frequenciesOf(token *Token) (freqs TokenFrequencies, err error) {
+	end := token.FrequenciesIndex + token.FrequencyCount
+	if end &lt; token.FrequenciesIndex || end &gt; uint64(len(s.TokenFrequencies)) {
+		return nil, corruptf("token %q frequencies ...", token.Value.Bytes())
+	}
+	return s.TokenFrequencies[token.FrequenciesIndex:end:end], nil
+}</pre>
+<ul>
+<li><strong>Results have names.</strong> They say what is returned without having to read the function.</li>
+<li><strong>Errors return early</strong>, and the normal path is the one without indentation.</li>
+<li><strong><code>switch</code></strong> instead of chains of <code>if</code>, and <code>for i := range n</code>.</li>
+<li><strong>Take the address of big records</strong>: <code>token := &amp;field.Tokens[i]</code>. A copy of a term is 160 bytes.</li>
+<li><strong>Modern Go</strong>: <code>min</code>, <code>max</code>, <code>clear</code>, <code>slices</code>, <code>maps</code>, iterators, <code>wg.Go</code>, <code>b.Loop</code>.</li>
+<li><strong>No panics, no logs, no global state.</strong> A library does not decide what to print, or when to die.</li>
+</ul>
+
+<h2 id="errors" data-index="errors, style">Errors</h2>
+<p>An error says what was being done, and wraps the cause:</p>
+<pre data-lang="go">if err != nil {
+	return fmt.Errorf("failed to write token frequencies: %w", err)
+}</pre>
+<ul>
+<li>If the content of a file is wrong, it is <code>corruptf(...)</code>, which wraps <code>ErrCorrupt</code>.</li>
+<li>If whoever calls may want to do something different with it, it is a variable, in <code>storage/atomic.go</code>.</li>
+<li>Say which one: the token, the document, the file.</li>
+</ul>
+
+<h2 id="comments">Comments</h2>
+<p>A comment says <strong>why</strong>, or what would happen otherwise. What the code does is already in the code.</p>
+<pre data-lang="go">// Not here
+// increment the counter
+postingListsCounter++
+// Here
+// Zero the unused tail of the slot so stale bytes from a reused
+// DocumentId never reach the file.
+clear(id.Value.Data[id.Value.Size:])</pre>
+<ul>
+<li><strong>Write down what is assumed</strong>, where it is assumed: <em>both the candidates and the frequencies ascend, so...</em></li>
+<li><strong>Do not tell the history.</strong> What it was like before is in git. The exception is a regression test, which says what used to go wrong.</li>
+<li><strong>If you say that something is faster, you measured it.</strong></li>
+</ul>
+
+<h2 id="names" data-index="naming">Names</h2>
+<ul>
+<li>Complete words: <code>documentLengths</code>, not <code>dls</code>. Short names are for short loops.</li>
+<li>The words of <a href="../reference/glossary.html">the glossary</a>. A <em>token</em> of the index is not called <em>term</em> in the code.</li>
+<li>Files are <code>searcher_&lt;topic&gt;.go</code>, with <code>_test.go</code> and <code>_bench_test.go</code> next to them.</li>
+</ul>
+
+<h2 id="dependencies" data-index="dependencies, adding">Dependencies</h2>
+<p><a href="architecture.html#dependencies">There are six</a>. Another one needs a reason that would convince someone who does not want it. Never for something that fits in a page of code.</p>
+
+<h2 id="example">An example of the whole</h2>
+<p><code>query/searcher_phrase.go</code> is short, it is recent, and it has a bit of everything: a formula explained before the code, arrays instead of allocations, limits that are checked, and comments about why it cannot miss anything.</p>
+</main>
+</body>
+</html>

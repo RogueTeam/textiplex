@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Keywords - textiplex</title>
+<meta name="description" content="Values that are compared whole: codes, tags, countries, booleans. Upper and lower case, prefixes and long values." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="keyword field; KeywordField; exact match">Keywords</h1>
+<p class="lead">A keyword is a value that is kept as it is and compared whole: a code, a country, a state, a tag.</p>
+<pre data-lang="go">size += fields.KeywordField(genre, tokens, "genre", []byte("Science fiction"))</pre>
+<p>The field has one term, the complete value. <code>genre:"Science fiction"</code> finds it, and neither <code>genre:science</code> nor <code>genre:Science</code> do.</p>
+
+<h2 id="reader">Tell the reader</h2>
+<p>A keyword is found only if the value of the query stays whole too:</p>
+<pre data-lang="go">reader := textiplex.Reader{
+	DefaultTokenizer: en.Tokenizer,
+	FieldTokenizers: map[uint64]tokenizer.Tokenizer{
+		xxh3.HashString("genre"): keyword.Tokenizer,
+	},
+}</pre>
+<p>Without that line, <code>genre:"Science fiction"</code> would look for the terms <code>science</code> and <code>fiction</code>, which the field does not have.</p>
+
+<h2 id="case" data-index="case, upper and lower">Upper and lower case</h2>
+<p><code>Novel</code> and <code>novel</code> are two different values. If your data mixes them, make them equal on both sides: index the value in lower case, and give the reader a tokenizer that does the same to the queries.</p>
+<pre data-example="lowercaseKeyword">tokens := pool.New[storage.TokenDefinition](64)
+defs := pool.New[storage.FieldDefinition](64)
+batch := fields.NewBatch(2)
+for _, genre := range []string{"Novel", "NOVEL"} {
+	field := defs.Get()
+	size := fields.KeywordField(field, tokens, "genre", bytes.ToLower([]byte(genre)))
+	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom("a " + genre)}, size, field)
+}
+
+reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("genre"): LowercaseKeyword})
+defer reader.Close()
+show(reader, "+genre:novel")</pre>
+<pre data-output="lowercaseKeyword">+genre:novel: a Novel a NOVEL</pre>
+<pre data-example="func:LowercaseKeyword">// LowercaseKeyword is keyword.Tokenizer for a field indexed in lower case.
+func LowercaseKeyword(value []byte) iter.Seq[*tokenizer.Token] {
+	return keyword.Tokenizer(bytes.ToLower(value))
+}</pre>
+
+<h2 id="quotes">Quotes in queries</h2>
+<p>Quote a value that has spaces or a colon, or that starts with something that is not a letter:</p>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>genre:novel</code></td><td>The value <code>novel</code></td><td class="result">harbor runner letters</td></tr>
+<tr><td><code>code:NV-101</code></td><td>Letters, digits and dashes need no quotes</td><td class="result">harbor</td></tr>
+<tr><td><code>code:"NV-101"</code></td><td>They do not hurt either</td><td class="result">harbor</td></tr>
+<tr><td><code>genre:Novel</code></td><td>Nothing, since the value is <code>novel</code></td><td class="result"><em>nothing</em></td></tr>
+</tbody>
+</table>
+<p>The <a href="../searching/query-language.html#quotes">query language</a> has the complete list. These queries run on <a href="../searching/sample-library.html">the sample library</a>.</p>
+
+<h2 id="prefix" data-index="prefix search">Prefixes and ranges</h2>
+<p>Ranges work on keywords too, in byte order. That is enough to find every value that starts with something: from the prefix, to the same prefix with its last character changed for the next one.</p>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>+code:&gt;=NV- +code:&lt;NV.</code></td><td>Every code that starts with <code>NV-</code>, as <code>.</code> comes right after <code>-</code></td><td class="result">harbor runner letters</td></tr>
+<tr><td><code>+genre:&gt;=d +genre:&lt;h</code></td><td>Genres from <code>d</code> to <code>g</code></td><td class="result">foxes york atlas clock</td></tr>
+</tbody>
+</table>
+<p><a href="../recipes/autocomplete.html">Autocomplete</a> builds on this.</p>
+
+<h2 id="booleans" data-index="booleans">Booleans and states</h2>
+<p>Use a keyword with a short value: <code>true</code>, <code>false</code>, <code>draft</code>, <code>published</code>. To filter without changing the ranking, give the condition a <a href="../searching/ranges.html#filters">weight of zero</a>, as in <code>+state:published;0</code>.</p>
+
+<h2 id="long" data-index="hash long values; URLs, as keywords">Long values</h2>
+<p>A term has room for 128 bytes. <code>KeywordField</code> keeps the first 128 of a longer value, and <strong>the complete value does not find it</strong>, because a query is not cut. For links, paths and other values without a limit, index their hash:</p>
+<pre data-lang="go">hash := func(link string) []byte {
+	return strconv.AppendUint(nil, xxh3.HashString(link), 16)
+}
+size += fields.KeywordField(field, tokens, "link", hash(link))</pre>
+<p>Search for the hash in the same way, in quotes because it can start with a digit: <code>link:"3f1c09…"</code>. You lose prefixes and order, which a hash does not have.</p>
+</main>
+</body>
+</html>

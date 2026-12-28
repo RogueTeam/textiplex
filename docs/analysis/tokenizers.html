@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tokenizers - textiplex</title>
+<meta name="description" content="What a tokenizer is, how words are cut, which ones there are and why the index and the queries have to use the same one." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="tokenizer; text analysis; analyzer">Tokenizers</h1>
+<p class="lead">A tokenizer is a function that turns a value into terms. It decides what can be found: two words are the same for a search when they become the same term.</p>
+<pre data-example="tokenize">for token := range en.Tokenizer([]byte("Running with 1,250 foxes")) {
+	fmt.Printf("%s at byte %d\n", token.Value, token.Offset)
+}</pre>
+<pre data-output="tokenize">run at byte 0
+with at byte 8
+1,250 at byte 13
+fox at byte 19</pre>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"fmt"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+)</pre>
+</details>
+
+<h2 id="list">The ones there are</h2>
+<table>
+<thead>
+<tr>
+<th>Tokenizer</th>
+<th>For</th>
+<th>A value becomes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>en.Tokenizer</code></td>
+<td><a href="english.html">English</a></td>
+<td>Its words, in lower case and without some endings</td>
+</tr>
+<tr>
+<td><code>en.TokenizerWithoutStopwords</code></td>
+<td></td>
+<td>The same without <em>the</em>, <em>of</em>, <em>and</em>…</td>
+</tr>
+<tr>
+<td><code>es.Tokenizer</code></td>
+<td><a href="spanish.html">Spanish</a></td>
+<td>Its words, also without accents</td>
+</tr>
+<tr>
+<td><code>es.TokenizerWithoutStopwords</code></td>
+<td></td>
+<td>The same without <em>el</em>, <em>de</em>, <em>y</em>…</td>
+</tr>
+<tr>
+<td><code>keyword.Tokenizer</code></td>
+<td><a href="../indexing/keywords.html">Keywords</a></td>
+<td>Itself</td>
+</tr>
+<tr>
+<td><code>integer.Tokenizer</code></td>
+<td><a href="../indexing/numbers.html">Integers</a></td>
+<td>One term, if it is an integer</td>
+</tr>
+<tr>
+<td><code>unsigned.Tokenizer</code></td>
+<td>Unsigned integers</td>
+<td>One term, if it is one</td>
+</tr>
+<tr>
+<td><code>floating.Tokenizer</code></td>
+<td>Floats</td>
+<td>One term, if it is a number</td>
+</tr>
+<tr>
+<td><code>date.Tokenizer</code></td>
+<td><a href="../indexing/dates.html">Dates</a></td>
+<td>One term, if it is written like <code>2024-05-01</code></td>
+</tr>
+<tr>
+<td><code>duration.Tokenizer</code></td>
+<td><a href="../indexing/dates.html#durations">Durations</a></td>
+<td>One term, if it is written like <code>1h30m</code></td>
+</tr>
+</tbody>
+</table>
+<p>Each one is in a package of its own: <code>tokenizer/en</code>, <code>tokenizer/integer</code>. The numeric ones are only for queries, because <a href="../indexing/fields.html#kinds">the constructors</a> of those fields encode the value themselves.</p>
+
+<h2 id="rules" data-index="words, how text is cut; punctuation">How words are cut</h2>
+<p>The tokenizers of languages share the same rule. <strong>A word is a run of letters and digits</strong>, of any alphabet. Everything else separates words, except the signs <code>. , : - /</code> when they are between two digits.</p>
+<table class="tokens" data-tokenizer="en">
+<thead><tr><th>Text</th><th>Notes</th><th>Terms</th></tr></thead>
+<tbody>
+<tr><td><code>wi-fi</code></td><td>Two words</td><td class="result"><code>wi</code> <code>fi</code></td></tr>
+<tr><td><code>don't stop</code></td><td>The apostrophe separates too</td><td class="result"><code>don</code> <code>t</code> <code>stop</code></td></tr>
+<tr><td><code>user@example.com</code></td><td>An address is three words</td><td class="result"><code>user</code> <code>example</code> <code>com</code></td></tr>
+<tr><td><code>https://example.com/a-b</code></td><td>And a link, several. Even <em>https</em> loses its <em>s</em></td><td class="result"><code>http</code> <code>example</code> <code>com</code> <code>a</code> <code>b</code></td></tr>
+<tr><td><code>2024-05-01 10:30</code></td><td>Dates and times stay whole</td><td class="result"><code>2024-05-01</code> <code>10:30</code></td></tr>
+<tr><td><code>1,250.75</code></td><td>Numbers too</td><td class="result"><code>1,250.75</code></td></tr>
+<tr><td><code>192.168.1.1</code></td><td>And addresses</td><td class="result"><code>192.168.1.1</code></td></tr>
+<tr><td><code>C++</code></td><td>The signs are lost</td><td class="result"><code>c</code></td></tr>
+<tr><td><code>10km v2</code></td><td>Letters and digits together are one word</td><td class="result"><code>10km</code> <code>v2</code></td></tr>
+<tr><td><code>東京タワー</code></td><td>Without spaces, all of it is one word</td><td class="result"><code>東京タワー</code></td></tr>
+</tbody>
+</table>
+<p>If you need <code>C++</code> or the complete e-mail address, index that value as a <a href="../indexing/keywords.html">keyword</a> too, or write <a href="custom.html">your own tokenizer</a>.</p>
+<p>Languages that do not put spaces between words, like Chinese, Japanese or Thai, need a tokenizer that knows where they end. A simple one that works reasonably well returns every pair of consecutive characters.</p>
+
+<h2 id="both-sides">The same on both sides</h2>
+<p>The index has the terms that the tokenizer returned when indexing. A query finds them only if its tokenizer returns the same ones. So the rule is: <strong>the tokenizer that you give to <code>TextField</code> is the one you give to the reader for that field.</strong></p>
+<p>There is one good reason to break it, which is to have more terms in the index than the words of the text. <a href="custom.html#prefixes">Prefixes</a> does it: the index has every beginning of every word, and the query looks for what was typed.</p>
+
+<h2 id="debug" data-index="debugging, terms">See what it does</h2>
+<p>When something is not found and should be, look at the terms of both sides. It is the first step of <a href="../operating/troubleshooting.html">troubleshooting</a>:</p>
+<pre data-lang="go">for token := range en.Tokenizer([]byte(value)) {
+	fmt.Printf("%q\n", token.Value)
+}</pre>
+</main>
+</body>
+</html>

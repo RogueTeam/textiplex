@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/RogueTeam/textiplex/levenshtein"
-	"github.com/RogueTeam/textiplex/testsuite"
+	"github.com/RogueTeam/textiplex/v2/levenshtein"
+	"github.com/RogueTeam/textiplex/v2/testsuite"
 	"github.com/stretchr/testify/assert"
 )
 

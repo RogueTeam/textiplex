@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Writing and merging - textiplex</title>
+<meta name="description" content="The Writer: segments, several goroutines, merging, disk space, adding documents to an index and what happens when something fails." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="Writer; Writer.Batch; Writer.Merge; merging">Writing and merging</h1>
+<p class="lead">A <code>Writer</code> turns batches into segments, and segments into the single one that a reader opens.</p>
+<pre data-lang="go">writer := textiplex.Writer{
+	Directory:          "/var/lib/myapp/index",
+	TemporaryDirectory: "/var/lib/myapp/tmp",
+}</pre>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Directory</code></td>
+<td>Where the index is. It has to exist, and only one process at a time can write to it.</td>
+</tr>
+<tr>
+<td><code>TemporaryDirectory</code></td>
+<td>Where merges keep a scratch file. It has to exist too.</td>
+</tr>
+<tr>
+<td><code>MaxWorkers</code></td>
+<td>How many merges run at the same time. Zero means one per CPU.</td>
+</tr>
+<tr>
+<td><code>VerifySegments</code></td>
+<td>Checks every segment completely before merging it. See <a href="../operating/reliability.html#verify">reliability</a>.</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="concurrency" data-index="concurrency, indexing; goroutines">Several goroutines</h2>
+<p><code>writer.Batch</code> can be called from any number of goroutines. Each call writes its own segment, and most of the work of indexing happens before it, while cutting the texts. So the way to use all the CPUs is one goroutine per CPU, each with its own pools and its own batches:</p>
+<pre data-example="writer">writer := textiplex.Writer{Directory: directory, TemporaryDirectory: scratch}
+
+var wg sync.WaitGroup
+errs := make([]error, workers)
+for worker := range workers {
+	wg.Go(func() {
+		// Pools and batches are not shared: every goroutine has its own
+		tokens := pool.New[storage.TokenDefinition](4096)
+		defs := pool.New[storage.FieldDefinition](1024)
+		batch := fields.NewBatch(1024)
+		for text := range texts {
+			body := defs.Get()
+			size := fields.TextField(body, tokens, "body", []byte(text), en.Tokenizer)
+			batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(text)}, size, body)
+		}
+		if len(batch.Documents) &gt; 0 {
+			errs[worker] = writer.Batch(batch)
+		}
+	})
+}
+wg.Wait() // Merge must not run while a Batch does
+if err := errors.Join(errs...); err != nil {
+	fmt.Println(err)
+	return
+}
+if err := writer.Merge(); err != nil {
+	fmt.Println(err)
+	return
+}</pre>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"errors"
+	"fmt"
+	"sync"
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+)</pre>
+</details>
+
+<h2 id="merge" data-index="segments, merging">Merging</h2>
+<p><code>writer.Merge</code> takes the segments in pairs, merges up to <code>MaxWorkers</code> pairs at the same time, and repeats until there is one. With zero or one segment it does nothing.</p>
+<ul>
+<li><strong>When.</strong> Once, after writing all the batches. It must not run while a <code>Batch</code> does: it would take its temporary file for the leftover of a crash.</li>
+<li><strong>Memory.</strong> Less than 100 MB for every merge that is running, whatever the size of the segments.</li>
+<li><strong>Disk.</strong> A merge writes the new segment before deleting the two it comes from. For the last one, that is room for the whole index twice.</li>
+<li><strong>Time.</strong> Everything is rewritten once per round, and there is a round every time the number of segments halves. 16 segments are 4 rounds. It is mostly disk.</li>
+</ul>
+
+<h2 id="later" data-index="adding documents">Add documents later</h2>
+<p>Write more batches in the same directory and merge again. The numbers of the new segments continue after the ones that exist, and no file is ever replaced.</p>
+<pre data-lang="go">if err := writer.Batch(batch); err != nil {
+	return err
+}
+if err := writer.Merge(); err != nil {
+	return err
+}
+return reader.Reset(directory) // see the new documents</pre>
+<p>A reader that has the index open is not disturbed. It keeps the segment it opened, even after the merge deletes the file, until you <a href="../searching/reader.html#reset">open the new one</a>.</p>
+<aside class="careful">
+<strong>Merging rewrites the whole index</strong>
+<p>Adding ten documents to an index of 50 GB writes 50 GB. Collect documents and add them in groups, every hour or every night, or keep <a href="updates.html#periods">one index per period</a>.</p>
+</aside>
+<p>Between <code>Batch</code> and <code>Merge</code> the directory has more than one segment, and a reader refuses to open it. Open it after merging.</p>
+
+<h2 id="files" data-index="segment files; .seg">Files</h2>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0000000000000001.seg</code></td>
+<td>A segment. The name is its number, in hexadecimal.</td>
+</tr>
+<tr>
+<td><code>0000000000000003.seg.parents</code></td>
+<td>Written while a merge is going on, to finish it if the process dies.</td>
+</tr>
+<tr>
+<td><code>.0000000000000004.seg.….tmp</code></td>
+<td>A segment that is being written.</td>
+</tr>
+</tbody>
+</table>
+<p>Everything else in the directory is ignored. To copy or move an index, copy its <code>.seg</code>: <a href="../operating/reliability.html#backups">backups</a>.</p>
+
+<h2 id="failures" data-index="errors, while writing">When something fails</h2>
+<ul>
+<li><strong><code>Batch</code> returns an error</strong> if a document id is longer than 128 bytes, or if it cannot write. The batch is as it was, and there is no segment. You can fix the cause and call it again.</li>
+<li><strong><code>Merge</code> returns an error</strong> if it cannot read or write. The segments are still there: call it again.</li>
+<li><strong>The process dies</strong>, or the machine does. No document of a <code>Batch</code> that returned is lost, and none is repeated. The next <code>Merge</code> finishes or undoes the one that was interrupted. <a href="../operating/reliability.html">Reliability</a> has the details.</li>
+</ul>
+</main>
+</body>
+</html>

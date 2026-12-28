@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/RogueTeam/textiplex/testsuite/wikipedia"
+	"github.com/RogueTeam/textiplex/v2/testsuite/wikipedia"
 	"github.com/pluto-org-co/bluge"
 	"github.com/pluto-org-co/bluge/documents"
 	"github.com/pluto-org-co/bluge/index"

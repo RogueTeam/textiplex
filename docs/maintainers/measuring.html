@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Measuring - textiplex</title>
+<meta name="description" content="The benchmarks, how to compare two versions without fooling yourself, allocations, memory, profiles, and the traps that were already found." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="benchmarks; profiling, for maintainers; measuring">Measuring</h1>
+<p class="lead">A change in a hot loop is a guess until it is measured, and a measurement is noise until it is repeated. This page is about not fooling yourself.</p>
+
+<h2 id="list">The benchmarks</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Measures</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>storage</code>: <code>BuildFrom</code>, <code>Merge</code>, <code>LoadBytes</code></td>
+<td>Each part of making an index, with a million documents of three terms</td>
+</tr>
+<tr>
+<td><code>.</code>: <code>Writer</code></td>
+<td>All of it, to disk</td>
+</tr>
+<tr>
+<td><code>.</code>: <code>TextWriter</code>, <code>TextReader</code></td>
+<td>The same and searches, with texts that look real: 20,000 documents of 300 words</td>
+</tr>
+<tr>
+<td><code>.</code>: <code>TextWriterWithPositions</code>, <code>TextReaderWithPositions</code></td>
+<td>What positions add</td>
+</tr>
+<tr>
+<td><code>query</code>: <code>Search*</code>, <code>SearchUnfieldedFields</code>, <code>FieldScore</code></td>
+<td>Each kind of search, without the parser</td>
+</tr>
+<tr>
+<td><code>.</code>: <code>ReaderQueryString</code></td>
+<td>Complete searches</td>
+</tr>
+<tr>
+<td><code>dorks</code>: <code>Parse</code>, <code>ParseAndCompile</code></td>
+<td>Reading queries</td>
+</tr>
+<tr>
+<td><code>fields</code>, <code>levenshtein</code>, <code>tokenizer/es</code></td>
+<td>Their own</td>
+</tr>
+<tr>
+<td><code>.</code>: <code>HeavyWriter</code>, <code>HeavyWriterWithPositions</code></td>
+<td><a href="#wikipedia">The English Wikipedia</a></td>
+</tr>
+</tbody>
+</table>
+<pre data-lang="sh">go test -run '^$' -bench TextReader -benchmem -count 5 .</pre>
+
+<h2 id="compare" data-index="before and after; benchstat">Compare before and after</h2>
+<p>Two copies of the repository, the same benchmark in both, on the same machine:</p>
+<pre data-lang="sh">git worktree add ../before main
+for i in 1 2 3 4 5; do
+	(cd ../before &amp;&amp; go test -run '^$' -bench TextReader -benchmem .) &gt;&gt; before.txt
+	go test -run '^$' -bench TextReader -benchmem . &gt;&gt; after.txt
+done</pre>
+<ul>
+<li><strong>Take turns.</strong> If you run all of one and then all of the other, whatever else the machine did meanwhile looks like your change.</li>
+<li><strong>Compare medians.</strong> One run says nothing.</li>
+<li><strong>Use the same benchmark in both.</strong> The ones here only use old parts of the API, so you can copy the file to an older version. For v1, also take <code>/v2</code> out of its imports.</li>
+<li>Close the browser.</li>
+</ul>
+
+<h2 id="alignment" data-index="code alignment; alignment noise">Where the code falls</h2>
+<aside class="careful">
+<strong>Adding code in one place can make another one 10% slower</strong>
+<p>The processor reads instructions in blocks. If your change moves an unrelated function by 32 bytes, a loop of it can end up split in two. In either direction, with nothing really different.</p>
+</aside>
+<p>This is a real case, with the same change measured four times. The only difference between the columns is a function that does nothing, larger in each one, which moves the rest of the program:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>None</th>
+<th>Small</th>
+<th>Medium</th>
+<th>Large</th>
+<th>Average</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TextReader/must</code></td>
+<td>−7.7%</td>
+<td>−7.5%</td>
+<td>+6.7%</td>
+<td>+7.5%</td>
+<td>−0.5%</td>
+</tr>
+<tr>
+<td><code>TextReader/quoted-medium</code></td>
+<td>−11.4%</td>
+<td>−8.1%</td>
+<td>+13.4%</td>
+<td>+10.8%</td>
+<td>+0.5%</td>
+</tr>
+</tbody>
+</table>
+<p>Any of the columns alone says something that is not true. So before believing a difference of less than 15%, measure both versions again with everything moved. A small function in <code>pointers</code>, called from an <code>init</code> so that it is not removed, is enough. If the difference changes sides, it is not yours.</p>
+<p>In searches that rank many documents, look first at the function that compares two results in <code>ResolveScores</code>. It has 106 bytes, and it starts either at the beginning or in the middle of a line of 64.</p>
+
+<h2 id="budgets" data-index="allocations; memory budgets">Allocations</h2>
+<p>They do not depend on the machine, and they repeat exactly. <strong>They cannot go up</strong> in the benchmarks that already exist:</p>
+<table>
+<thead>
+<tr>
+<th>Benchmark</th>
+<th><code>allocs/op</code></th>
+<th><code>B/op</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>BuildFrom</code></td>
+<td>21.24 million</td>
+<td>1.70 GB</td>
+</tr>
+<tr>
+<td><code>Merge</code></td>
+<td>15.00 million</td>
+<td>0.96 GB</td>
+</tr>
+<tr>
+<td><code>LoadBytes</code></td>
+<td>8</td>
+<td>2.1 KB</td>
+</tr>
+<tr>
+<td><code>SearchSelective</code></td>
+<td>38</td>
+<td>824 B</td>
+</tr>
+<tr>
+<td><code>SearchShould</code></td>
+<td>65</td>
+<td>36 KB</td>
+</tr>
+<tr>
+<td><code>ReaderQueryString/selective</code></td>
+<td>126</td>
+<td>8.2 KB</td>
+</tr>
+</tbody>
+</table>
+<p>If a new feature needs more, it is for whoever uses it. <code>TextFieldWithPositions</code> is a function of its own for this reason.</p>
+<p>A variable that the body of a <code>for range</code> over a tokenizer changes goes to the heap, because the body is a function. <code>go build -gcflags=-m</code> says it.</p>
+
+<h2 id="memory" data-index="peak memory; RssAnon">Memory</h2>
+<p><code>B/op</code> is what was asked for in total, and not what was in use at the same time. A program can ask for 10 GB and never use more than 100 MB. For that:</p>
+<ul>
+<li><code>TextWriter</code> reports <code>peak-RSS-MB</code>, the most that the process had, mapped files included.</li>
+<li><code>HeavyWriter</code> reports <code>peak-GB</code>, without them.</li>
+<li>For your own program, look at <code>RssAnon</code> in <code>/proc/self/status</code>.</li>
+</ul>
+
+<h2 id="profiles" data-index="pprof, for maintainers">Profiles</h2>
+<pre data-lang="sh">go test -run '^$' -bench TextReader/must -cpuprofile cpu.out .
+go tool pprof -http :8080 cpu.out</pre>
+<p>Look at where the time goes before changing anything. In a search with common words it is always <a href="scoring.html#loop">the loop of BM25</a>. While indexing, half is cutting texts.</p>
+
+<h2 id="custom" data-index="CUSTOM_BM25_INDEX">Your index, your query</h2>
+<p>To measure a query in an index of yours, there is a benchmark that takes both from variables:</p>
+<pre data-lang="sh">CUSTOM_BM25_INDEX=1 INDEX_PATH=/path/0000000000000001.seg QUERY_STRING='+harbor lights' \
+    DEFAULT_TOKENIZER=en FIELD_TOKENIZERS='{"genre":"keyword","year":"int"}' \
+    go test -run '^$' -bench CustomIndex ./query</pre>
+<p><code>DEFAULT_TOKENIZER</code> is <code>en</code> or <code>es</code>, and <code>FIELD_TOKENIZERS</code> can also have <code>keyword</code>, <code>int</code>, <code>uint</code>, <code>float</code> and <code>date</code>.</p>
+
+<h2 id="wikipedia" data-index="Wikipedia, benchmark">Wikipedia</h2>
+<p>The measurement that gave the project its reason. It downloads tens of gigabytes, and it takes hours:</p>
+<pre data-lang="sh">go generate ./testsuite/wikipedia
+TEST_HEAVY=1 WIKIPEDIA_FILENAME=$PWD/testsuite/wikipedia/enwiki-latest-pages-articles.json \
+    go test -run '^$' -bench 'HeavyWriter$' -benchtime 1x -timeout 0 .</pre>
+<p>Without the <code>$</code> it also runs with positions, which is another index of more than twice the size. <code>TMPDIR</code> has to be on a disk with room for the index twice.</p>
+
+<h2 id="honest">Say everything</h2>
+<p>In the message of the commit, the machine, the numbers, and <strong>what got worse</strong>. A change that is 20% faster in one thing and 3% slower in another can be a good one. It is not if somebody finds the 3% later.</p>
+</main>
+</body>
+</html>

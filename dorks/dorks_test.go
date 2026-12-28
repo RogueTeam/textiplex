@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/RogueTeam/textiplex/dorks"
+	"github.com/RogueTeam/textiplex/v2/dorks"
 	"github.com/stretchr/testify/assert"
 )
 

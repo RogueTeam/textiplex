@@ -1,8 +1,8 @@
 package fields
 
 import (
-	"github.com/RogueTeam/textiplex/pool"
-	"github.com/RogueTeam/textiplex/storage"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
 )
 
 type Batch struct {

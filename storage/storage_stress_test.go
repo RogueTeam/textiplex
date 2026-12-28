@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/RogueTeam/textiplex/storage"
+	"github.com/RogueTeam/textiplex/v2/storage"
 )
 
 // Many random seeds; also asserts SaveTo's Size accounting matches the file

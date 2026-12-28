@@ -3,7 +3,7 @@ package numeric
 import (
 	"encoding/binary"
 
-	"github.com/RogueTeam/textiplex/constraints"
+	"github.com/RogueTeam/textiplex/v2/constraints"
 )
 
 // Encodes a int64 so negative numbers can still be sorted before

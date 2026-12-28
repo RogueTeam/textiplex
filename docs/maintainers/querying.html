@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Inside a query - textiplex</title>
+<meta name="description" content="From a query string to a set of documents: parsing, compiling, the two ways of visiting a clause, filtering, joins and the iterator of results." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="query, inside; FilterDocuments, inside">Inside a query</h1>
+<p class="lead">A query goes through three forms: a string, a tree with what was written, and a list of clauses with terms. Then it becomes a set of documents.</p>
+
+<h2 id="parse" data-index="participle; parser">Parse</h2>
+<p><code>dorks.Parse</code> uses participle, a library that takes the grammar from the tags of some structures. The lexer has a list of rules, and <a href="../reference/grammar.html#pieces">the first that fits wins</a>. Almost every surprise of the language comes from that order.</p>
+<p>The result keeps what was written, without interpreting it: <code>Dork.Keyword</code> can be a word or the name of a field, and it depends on whether there is a <code>Match</code>.</p>
+<p>Reading a query takes some tens of microseconds and a few hundred allocations. It is more than what a rare word takes to be found. Whoever cares <a href="../searching/queries-in-code.html#compile">compiles once</a>, so there has been no reason to write a parser by hand.</p>
+
+<h2 id="compile" data-index="Compile, inside">Compile</h2>
+<p><code>prepareSimpleQuery</code> takes the dorks one by one. For each of them:</p>
+<ol>
+<li>It chooses the clause: <code>Musts</code>, <code>Shoulds</code> or <code>MustNots</code>.</li>
+<li>It cuts the value with the tokenizer of the field, and adds a keyword or a range for each term. <strong>The value of a Must is cut as well.</strong> If it were not, <code>+Harbors</code> would look for a term that does not exist, and a Must without documents empties the results.</li>
+<li>If it added more than one keyword, it adds a phrase with them. It takes them from the clause itself, so the queries without phrases do not allocate anything for it.</li>
+</ol>
+<p>A value without terms adds nothing. It is what makes <a href="../searching/query-language.html#empty">conditions disappear</a>, and it is right for stop words.</p>
+
+<h2 id="iter" data-index="Iter and IterCond">Two ways of visiting a clause</h2>
+<p>The same clause is visited for two different things, and <code>Iter</code> and <code>IterCond</code> are not interchangeable:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><code>Iter</code></th>
+<th><code>IterCond</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>To</td>
+<td>Rank</td>
+<td>Filter</td>
+</tr>
+<tr>
+<td>Calls the function</td>
+<td>Once for each field that has terms</td>
+<td>Once for each condition, with the terms of all the fields</td>
+</tr>
+<tr>
+<td>If there are no terms</td>
+<td>It does not call it</td>
+<td>It calls it, with an empty list</td>
+</tr>
+<tr>
+<td>It can stop early</td>
+<td>No</td>
+<td>Yes, by returning false</td>
+</tr>
+</tbody>
+</table>
+<p>Think of <code>+fox</code> in an index with a title and a body. To filter, it is <strong>one</strong> condition: it is met in any of the fields. To rank, it is <strong>two</strong> contributions, because each field has its own rarity and its own lengths. And if no field has it, the filter has to know, to return nothing.</p>
+<p>Both go through the fields in the order of <code>SortedFields</code>, always the same. It is what makes <a href="storage.html#fields">the scores repeatable</a>.</p>
+
+<h2 id="filter" data-index="roaring, combining">Filter</h2>
+<p><code>FilterDocuments</code> works only with bitmaps:</p>
+<ul>
+<li><strong>With Musts</strong>: for each condition, the union of the bitmaps of its terms. Then, the intersection of all of them. If a condition has no terms, nothing matches.</li>
+<li><strong>Without Musts</strong>: the union of the Shoulds. With Musts, the Shoulds are not even looked at here.</li>
+<li><strong>MustNots</strong>: subtract the bitmap of each term. By term, and not by value: that is why <code>-"new york"</code> excludes both words.</li>
+</ul>
+<p>A bitmap from the index is a view of the mapped file, and it cannot be modified. The results go to bitmaps of the query.</p>
+<p>With several queries, each one is filtered by itself and joined to the result of the previous ones with its operator. There is no precedence.</p>
+
+<h2 id="fuzzy" data-index="automaton; Levenshtein, inside">Fuzzy terms</h2>
+<p><code>keywordTokens</code> looks for the exact term first. Only if it is not there, and they are enabled, it starts the automaton.</p>
+<p><code>levenshtein</code> keeps a row of distances between what it read of a term and the word. When all the values of the row are too high, no term that starts like that can match. Then it computes the next beginning that could, and jumps to it with a binary search. In a sorted table that skips almost everything.</p>
+<p>It returns the first <code>M</code> in the order of the table, not the most similar. Finding the best ones would mean seeing all of them.</p>
+
+<h2 id="results" data-index="iterator, inside">Results</h2>
+<p><code>Reader.Query</code> returns a function, and does nothing else. When it is called:</p>
+<ol>
+<li>It takes the lock to read, filters, ranks, sorts and lets go of it. The scores are memory of the query.</li>
+<li>For each id, it takes the lock again, copies it, lets go, and hands it over.</li>
+</ol>
+<p><strong>The application never has the control while the lock is taken.</strong> If it did, calling <code>Close</code> inside of the loop would wait for itself. In exchange, the index can disappear between two ids. <code>generation</code> changes every time that it is opened or closed. If it is not the one of the beginning, the iterator ends.</p>
+<p>Ranked documents come first. The ones with a score of zero are at the end in both directions, so reversing touches only the first part.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Your own tokenizer - textiplex</title>
+<meta name="description" content="Write a tokenizer: other languages, times, synonyms, prefixes, stop words of your own, and the rules every tokenizer has to follow." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="custom tokenizer; tokenizer, writing one">Your own tokenizer</h1>
+<p class="lead">A tokenizer is a function that takes bytes and returns an iterator of tokens. Most of them are a few lines around another one.</p>
+<pre data-lang="go">type Tokenizer func(in []byte) (seq iter.Seq[*tokenizer.Token])
+type Token struct {
+	Value  []byte // the term
+	IsStem bool   // whether Value was rewritten. Only informative
+	Offset uint32 // where its word starts in the input
+}</pre>
+<p>Use it like any other: give it to <code>fields.TextField</code> when indexing, and to the <a href="../searching/reader.html#tokenizers">reader</a> for that field.</p>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"iter"
+	"time"
+	"unicode/utf8"
+	"github.com/RogueTeam/textiplex/v2/numeric"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+)</pre>
+</details>
+
+<h2 id="plain" data-index="other languages; German; French; lower case only">Words without their endings removed</h2>
+<p><code>tokenizer.TokenizeWithStemmer</code> cuts the words and calls a function for each of them. This one only puts them in lower case, which is a good start for any language with spaces:</p>
+<pre data-example="func:Plain">// Plain cuts a text in words in lower case and keeps their endings. It works for
+// any language that separates words with spaces.
+func Plain(in []byte) iter.Seq[*tokenizer.Token] {
+	return tokenizer.TokenizeWithStemmer(in, func(word []byte) (term []byte, owned bool) {
+		return tokenizer.FinishStemmer(word, len(word), en.Fold)
+	})
+}</pre>
+<pre data-output="plain">über die brücken von königsberg</pre>
+<p><code>FinishStemmer</code> takes the word, how many of its bytes to keep and a function that rewrites them. It returns a piece of the text when there is nothing to rewrite, which saves memory in most words.</p>
+<p>To remove accents as well, replace <code>en.Fold</code> with a function that does it for the letters of your language. <a href="https://github.com/RogueTeam/textiplex/blob/main/tokenizer/es/stemmer.go">The Spanish one</a> is thirty lines.</p>
+
+<h2 id="stemmer" data-index="Snowball; stemmer">A complete stemmer</h2>
+<p>If you have a library that finds the root of a word, call it from the same place. The function returns the term, and whether it is new memory or a piece of the text:</p>
+<pre data-lang="go">func French(in []byte) iter.Seq[*tokenizer.Token] {
+	return tokenizer.TokenizeWithStemmer(in, func(word []byte) (term []byte, owned bool) {
+		return []byte(snowball.Stem(string(en.Fold(word)))), true
+	})
+}</pre>
+
+<h2 id="timestamps" data-index="RFC 3339, in queries">Times of day</h2>
+<p><code>date.Tokenizer</code> only reads days. This one also reads complete times:</p>
+<pre data-example="func:Timestamps">// Timestamps reads a time as RFC 3339 writes it, or a date like date.Tokenizer.
+// It is for the fields of fields.TimeField.
+func Timestamps(in []byte) iter.Seq[*tokenizer.Token] {
+	return func(yield func(*tokenizer.Token) bool) {
+		at, err := time.Parse(time.RFC3339, string(in))
+		if err != nil {
+			at, err = time.Parse(time.DateOnly, string(in))
+		}
+		if err != nil {
+			return // no term: the condition is not there
+		}
+		value := make([]byte, 8)
+		numeric.PutSortableInteger(value, at.UnixNano())
+		yield(&amp;tokenizer.Token{Value: value})
+	}
+}</pre>
+<pre data-output="timestamps">at:&gt;="2024-05-01T12:00:00Z": afternoon
+at:&lt;"2024-05-01T12:00:00+02:00": morning</pre>
+<p>It is only for the reader. <code>fields.TimeField</code> encodes the time when indexing, and this has to return the same encoding.</p>
+
+<h2 id="synonyms" data-index="synonyms">Synonyms</h2>
+<p>Choose one term to represent all the ones that mean the same, and use it on both sides:</p>
+<pre data-example="func:Synonyms">// Synonyms changes some terms of another tokenizer for the one chosen to
+// represent them. The words are terms, as the other tokenizer returns them.
+func Synonyms(words map[string][]byte, next tokenizer.Tokenizer) tokenizer.Tokenizer {
+	return func(in []byte) iter.Seq[*tokenizer.Token] {
+		return func(yield func(*tokenizer.Token) bool) {
+			for token := range next(in) {
+				if chosen, found := words[string(token.Value)]; found {
+					token.Value = chosen
+				}
+				if !yield(token) {
+					return
+				}
+			}
+		}
+	}
+}</pre>
+<pre data-example="synonyms">analyze := Synonyms(map[string][]byte{
+	"tv":         []byte("television"),
+	"telly":      []byte("television"),
+	"automobile": []byte("car"),
+}, en.Tokenizer)
+for token := range analyze([]byte("A TV for the car")) {
+	fmt.Printf("%s ", token.Value)
+}</pre>
+<pre data-output="synonyms">a television for the car</pre>
+<p>A search for <em>telly</em> finds <em>TV</em> and <em>television</em>, because all of them are the term <code>television</code>. As the words keep their places, <a href="../searching/phrases.html">phrases</a> work as well.</p>
+<p>If you change the list, index again the documents that have the words you changed.</p>
+
+<h2 id="prefixes" data-index="n-grams; edge n-grams; prefixes, indexing them">Prefixes</h2>
+<p>To find words while they are being typed, index all their beginnings:</p>
+<pre data-example="func:Prefixes">// Prefixes returns the words of a text and every beginning of them, from two
+// letters on, so that "ha" and "harb" are terms of "Harbor".
+func Prefixes(in []byte) iter.Seq[*tokenizer.Token] {
+	return func(yield func(*tokenizer.Token) bool) {
+		prefix := new(tokenizer.Token)
+		for token := range Plain(in) {
+			word := token.Value
+			prefix.Offset = token.Offset
+			letters := 0
+			for end := range len(word) + 1 {
+				if end &lt; len(word) &amp;&amp; !utf8.RuneStart(word[end]) {
+					continue // in the middle of a letter
+				}
+				if letters &gt;= 2 || end == len(word) {
+					prefix.Value = word[:end]
+					if !yield(prefix) {
+						return
+					}
+				}
+				letters++
+			}
+		}
+	}
+}</pre>
+<pre data-output="prefixes">a ca caf café</pre>
+<p>Here the two sides are different. Index with <code>Prefixes</code>, and give the reader <code>Plain</code>: what was typed is searched as it is, and it is one of the terms if some word begins like that. <a href="../recipes/autocomplete.html">Autocomplete</a> compares this with other ways.</p>
+<p>It makes the field several times larger. Use it for titles and names, not for long texts.</p>
+
+<h2 id="stop-words" data-index="BuildStopWords; FilterStopword">Stop words of your own</h2>
+<pre data-example="forumStopwords">// The words that a support forum repeats everywhere, as terms
+var forumStopwords = tokenizer.BuildStopWords("hello", "thank", "please", "help")</pre>
+<pre data-example="func:Forum">// Forum is English text without the usual courtesies.
+func Forum(in []byte) iter.Seq[*tokenizer.Token] {
+	return tokenizer.FilterStopword(forumStopwords, en.TokenizerWithoutStopwords(in))
+}</pre>
+<pre data-example="forum">for token := range Forum([]byte("Hello, please help me with the printer. Thanks!")) {
+	fmt.Printf("%s ", token.Value)
+}</pre>
+<pre data-output="forum">printer</pre>
+<p>The words are compared after the other tokenizer did its part, so write them as it returns them: <code>thank</code> for <em>Thanks</em>. <a href="tokenizers.html#debug">Look at the terms</a> before writing the list.</p>
+
+<h2 id="rules" data-index="tokenizer, rules">Rules</h2>
+<ul>
+<li><strong>Stop when <code>yield</code> returns false.</strong> Every loop over tokens has to check it.</li>
+<li><strong>Reuse the token.</strong> One <code>Token</code> for the whole text is enough, since whoever receives it copies what it needs. That is one allocation instead of one per word.</li>
+<li><strong>Do not modify the input</strong>, and do not return a value that you are going to overwrite. A field <a href="../indexing/text.html#aliasing">keeps pieces of both</a> until the batch is written.</li>
+<li><strong>Set <code>Offset</code></strong> to where the word starts in the input, if you want to <a href="../recipes/highlight.html">highlight</a>. Phrases do not need it.</li>
+<li><strong>Return nothing</strong> if the value is not valid, like a date that does not exist. In a query, the condition <a href="../searching/query-language.html#empty">disappears</a>.</li>
+<li><strong>Be deterministic.</strong> The same value has to give the same terms today and in a year.</li>
+<li>Terms over 128 bytes are cut, and empty ones are ignored.</li>
+</ul>
+<p>If you think it would be useful for everybody, <a href="../extending/new-tokenizer.html">add it to textiplex</a>.</p>
+</main>
+</body>
+</html>

@@ -2,7 +2,7 @@ package query
 
 import (
 	"github.com/RoaringBitmap/roaring/v2"
-	"github.com/RogueTeam/textiplex/pool"
+	"github.com/RogueTeam/textiplex/v2/pool"
 )
 
 func (s *Searcher) filterDocumentsSingleQ(dst *roaring.Bitmap, q *SimpleQuery) {

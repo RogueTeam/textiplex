@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Queries in code - textiplex</title>
+<meta name="description" content="Compile a query once and use it many times, build queries without strings, and use the index directly for scores, counts and facets." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="SimpleQuery; query package; Searcher">Queries in code</h1>
+<p class="lead">A query string is parsed and turned into a small structure before searching. You can keep that structure, or make it yourself.</p>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"fmt"
+	"strings"
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/dorks"
+	"github.com/RogueTeam/textiplex/v2/numeric"
+	"github.com/RogueTeam/textiplex/v2/query"
+	"github.com/RoaringBitmap/roaring/v2"
+	"github.com/zeebo/xxh3"
+)</pre>
+</details>
+
+<h2 id="compile" data-index="Compile; Parse; prepared queries">Compile once</h2>
+<p>Parsing takes longer than many searches. If a query repeats, compile it once:</p>
+<pre data-example="compiled">parsed, err := dorks.Parse(strings.NewReader("+genre:novel +year:&gt;=1970"))
+if err != nil {
+	fmt.Println(err)
+	return
+}
+novels := parsed.Compile(reader.AllField, reader.DefaultTokenizer, reader.FieldTokenizers)
+
+// As many times as needed, and by several goroutines
+ids, err := reader.Query(0, textiplex.SortField(xxh3.HashString("year")), false, novels)
+if err != nil {
+	fmt.Println(err)
+	return
+}
+for id := range ids {
+	fmt.Printf("%s\n", id)
+}
+// END</pre>
+<pre data-output="compiled">letters
+runner</pre>
+<p><code>Compile</code> needs the same tokenizers as the reader, because it is where the values are cut. A compiled query is only read by the searches, so several goroutines can use the same one.</p>
+
+<h2 id="clauses" data-index="Clause; Musts, Shoulds, MustNots">Build it</h2>
+<p>A <code>query.SimpleQuery</code> has three clauses: <code>Musts</code>, <code>Shoulds</code> and <code>MustNots</code>, which are the <code>+</code>, the words without operator and the <code>-</code>. Each one has a method for each kind of condition:</p>
+<pre data-example="clauses">// +title:harbor +floor:&gt;=-1 +floor:&lt;=1 summary:maps, without parsing anything
+lowest, highest := make([]byte, 8), make([]byte, 8)
+numeric.PutSortableInteger(lowest, -1)
+numeric.PutSortableInteger(highest, 1)
+
+var q query.SimpleQuery
+q.Musts.FieldKeyword(xxh3.HashString("title"), []byte("harbor"), 1, 0)
+q.Musts.FieldRange(xxh3.HashString("floor"), lowest, highest, query.RangeCaptureModeBoth, 0)
+q.Shoulds.FieldKeyword(xxh3.HashString("summary"), []byte("map"), 1, 0)
+
+ids, err := reader.Query(0, textiplex.SortFieldBM25, false, []*query.SimpleQuery{&amp;q})</pre>
+<pre data-output="clauses">atlas</pre>
+<table>
+<thead>
+<tr>
+<th>Method of the clause</th>
+<th>Is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Keyword(term, weight, typos)</code></td>
+<td>A word in every field</td>
+</tr>
+<tr>
+<td><code>FieldKeyword(field, term, weight, typos)</code></td>
+<td>A word in a field</td>
+</tr>
+<tr>
+<td><code>FieldRange(field, low, high, mode, weight)</code></td>
+<td>A range. A <code>nil</code> limit leaves that side open</td>
+</tr>
+<tr>
+<td><code>Phrase(field, terms, weight)</code></td>
+<td>Points for words together. It does not find anything by itself: add its words as keywords too</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Values are terms, already analyzed.</strong> Nothing cuts them for you: <code>map</code> and not <code>Maps</code>, and numbers with their encoding. For text, run the tokenizer. For numbers, use <code>numeric.PutSortableInteger</code>, <code>PutSortableUnsignedInteger</code> or <code>PutSortableFloat</code>; dates and durations are integers, of <code>UnixNano()</code> and of nanoseconds.</li>
+<li><strong>The mode of a range</strong> says which limits are inside: <code>RangeCaptureModeBoth</code>, <code>Left</code>, <code>Right</code> or <code>None</code>.</li>
+<li><strong>Text cannot become an operator</strong>, which makes this the safe way to write <a href="user-input.html#filters">conditions that protect something</a>.</li>
+</ul>
+<p><code>reader.Query</code> takes a list of queries, which are the parts of a <a href="query-language.html#joins">join</a>. The <code>Operator</code> of each one, from the second on, says how it joins the ones before it.</p>
+<p>You can also mix both ways: compile what a person typed, and add your conditions to the result.</p>
+<pre data-lang="go">queries := parsed.Compile(reader.AllField, reader.DefaultTokenizer, reader.FieldTokenizers)
+for _, q := range queries {
+	q.Musts.FieldKeyword(xxh3.HashString("tenant"), []byte(tenant), 0, 0)
+}</pre>
+
+<h2 id="direct" data-index="Searcher, using it directly">Use the index directly</h2>
+<p><code>reader.Searcher</code> does each <a href="../start/concepts.html#search">step of a search</a> by itself. It is what you need for anything that is not a list of ids.</p>
+<aside class="careful">
+<strong>The reader does not protect these calls</strong>
+<p><code>Reader.Query</code> waits for its turn while <code>Reset</code> or <code>Close</code> change the index. Code that uses <code>reader.Searcher</code> or <code>reader.Storage</code> does not. Make sure that nobody closes the reader meanwhile.</p>
+</aside>
+
+<h3 id="scores" data-index="scores, reading them">Scores</h3>
+<pre data-example="scores">reader := openLibrary()
+defer reader.Close()
+
+scores(reader, "title:old title:york")</pre>
+<pre data-output="scores">york     1.713
+kitchen  1.495
+harbor   0.842
+letters  0.842</pre>
+<p><code>scores</code> is this function. <code>score.Index</code> is the place of the document in the index, and <code>DocumentsIds</code> has the ids by that place:</p>
+<pre data-example="func:scores">// scores prints every match of a query with its score.
+func scores(reader *textiplex.Reader, text string) {
+	parsed, err := dorks.Parse(strings.NewReader(text))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	queries := parsed.Compile(reader.AllField, reader.DefaultTokenizer, reader.FieldTokenizers)
+
+	var ctx query.QueryContext
+	reader.Searcher.FilterDocuments(&amp;ctx, queries)
+	reader.Searcher.BM25Score(&amp;ctx, queries)
+	for _, score := range reader.Searcher.ResolveScores(&amp;ctx, false) {
+		id := reader.Storage.DocumentsIds[score.Index].Value.Bytes()
+		fmt.Printf("%-8s %.3f\n", id, score.Value)
+	}
+}</pre>
+
+<h3 id="count" data-index="counting results; number of results">Count the results</h3>
+<p><code>FilterDocuments</code> finds the documents without ranking them, so counting is much cheaper than searching:</p>
+<pre data-example="count">var ctx query.QueryContext
+reader.Searcher.FilterDocuments(&amp;ctx, queries)
+fmt.Println(ctx.Bitmap.GetCardinality(), "documents match")
+// END</pre>
+<pre data-output="count">3 documents match</pre>
+
+<h3 id="values" data-index="terms, listing them; vocabulary">Values of a field</h3>
+<p>The terms of a field are in order, each one with how many documents have it:</p>
+<pre data-example="vocabulary">genres := reader.Storage.Fields.Map[xxh3.HashString("genre")]
+for i := range genres.Tokens {
+	genre := &amp;genres.Tokens[i]
+	fmt.Printf("%s %d\n", genre.Value.Bytes(), genre.FrequencyCount)
+}
+// END</pre>
+<pre data-output="vocabulary">cookbook 1
+essay 1
+guide 3
+novel 3</pre>
+
+<h3 id="facets" data-index="facets; group by; counts by value">Facets</h3>
+<p>How many of the results are of each genre. Every value has its list of documents, and <code>AndCardinality</code> counts the ones that are also in the results:</p>
+<pre data-example="facets">var ctx query.QueryContext
+reader.Searcher.FilterDocuments(&amp;ctx, queries)
+
+var bitmap roaring.Bitmap
+genres := reader.Storage.Fields.Map[xxh3.HashString("genre")]
+for i := range genres.Tokens {
+	genre := &amp;genres.Tokens[i]
+	reader.Storage.PostingLists.Bitmap(int64(genre.PostingListIndex), &amp;bitmap)
+	if count := ctx.Bitmap.AndCardinality(&amp;bitmap); count &gt; 0 {
+		fmt.Printf("%s (%d)\n", genre.Value.Bytes(), count)
+	}
+}
+// END</pre>
+<pre data-output="facets">essay (1)
+guide (1)
+novel (3)</pre>
+<p>It is one operation per value, so use it in fields with a few hundred values at most.</p>
+</main>
+</body>
+</html>

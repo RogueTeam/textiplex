@@ -3,7 +3,7 @@ package en
 import (
 	"iter"
 
-	"github.com/RogueTeam/textiplex/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
 )
 
 // Tokenizer lowers tokens and strips a small set of inflectional

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Memory and disk - textiplex</title>
+<meta name="description" content="How much memory indexing, merging and searching take, how large an index is, and what a compressed filesystem saves." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="memory; disk space; size of an index">Memory and disk</h1>
+<p class="lead">Indexing takes the memory you decide. Merging takes little, whatever the size of the index. Searching uses what is free, and gives it back.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Memory it needs</th>
+<th>Depends on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Writing batches</td>
+<td>About 3 times <code>batch.Size</code>, for each batch being written</td>
+<td><a href="../indexing/batches.html#size">What you choose</a></td>
+</tr>
+<tr>
+<td>Merging</td>
+<td>Less than 100 MB for each merge at the same time</td>
+<td><code>MaxWorkers</code></td>
+</tr>
+<tr>
+<td>Searching</td>
+<td>Some 20 bytes for each document that matches, while it lasts</td>
+<td>The query</td>
+</tr>
+<tr>
+<td>An open index</td>
+<td>Nothing of its own. What you read stays in the page cache</td>
+<td>What is free</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="indexing">While indexing</h2>
+<p>The memory is the batches: the ones being filled, and the ones being written. Limit both, with the size of a batch and the number of goroutines.</p>
+<p>Go takes more memory than it uses, because it cleans from time to time. <code>GOMEMLIMIT=6GiB</code> makes it clean more often when it comes close to a limit, and in a container it avoids surprises.</p>
+
+<h2 id="reading" data-index="page cache, while searching; RES; container memory">While searching</h2>
+<p>The index is a <a href="../start/concepts.html#mapped">mapped file</a>. The system keeps in memory the parts that searches read, for as long as nothing else needs that memory.</p>
+<ul>
+<li><strong><code>top</code> shows more than what the program needs.</strong> Its resident memory includes the pages of the index. The part that is really of the program is <code>RssAnon</code>, in <code>/proc/&lt;pid&gt;/status</code>.</li>
+<li><strong>In a container</strong>, those pages count for the limit, but the system frees them before killing anything. An index of 50 GB works in a container of 2 GB, only slower.</li>
+<li><strong>How much is enough?</strong> What your searches read, which is less than the complete index: the lists of the words that people use, and none of the rest. Positions are only read by phrases. If reads from disk do not go down after an hour of work, give it more memory.</li>
+</ul>
+
+<h2 id="size" data-index="index, size of">How large an index is</h2>
+<p>This is what each thing takes:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Bytes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Each document</td>
+<td>136, for its id</td>
+</tr>
+<tr>
+<td>Each field of each document</td>
+<td>8, for its length</td>
+</tr>
+<tr>
+<td>Each different term of each field</td>
+<td>176, plus its list of documents</td>
+</tr>
+<tr>
+<td>Each different word of each document</td>
+<td>8, and about 2 more in the list</td>
+</tr>
+<tr>
+<td>Each word of a text <a href="../indexing/positions.html#cost">with positions</a></td>
+<td>8</td>
+</tr>
+</tbody>
+</table>
+<p>For normal texts, the index takes from 40% to 70% of what the texts do. With positions, more than they do. Three real cases, with 62 MB of technical documentation:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Index</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Without stop words</td>
+<td>33.5 MB</td>
+</tr>
+<tr>
+<td>With them</td>
+<td>37.9 MB</td>
+</tr>
+<tr>
+<td>With them and positions</td>
+<td>104.4 MB</td>
+</tr>
+</tbody>
+</table>
+<p>What makes an index large is <strong>many different terms</strong>, because each takes at least 176 bytes. Identifiers, hashes, numbers with decimals and times in nanoseconds are the usual reasons: every document adds new ones. <a href="../indexing/numbers.html#many-values">Round them</a>, or leave them out of the text.</p>
+
+<h2 id="compression" data-index="compression; btrfs; zstd">Compression</h2>
+<p>textiplex does not compress, so that it can use the file as it is on disk. A filesystem that compresses does it for you. In btrfs, with zstd, the same documents take:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>As it is</th>
+<th>Compressed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Without positions</td>
+<td>37.9 MB</td>
+<td>10.1 MB</td>
+</tr>
+<tr>
+<td>With positions</td>
+<td>104.4 MB</td>
+<td>43.9 MB</td>
+</tr>
+</tbody>
+</table>
+<pre data-lang="sh">btrfs property set /var/lib/myapp/index compression zstd</pre>
+<p>The pages are decompressed when they are read from disk, and stay in memory without compression. So it costs something the first time a page is read, and nothing after that. It also makes reading faster in slow disks.</p>
+
+<h2 id="merging" data-index="disk space, while merging">Space while merging</h2>
+<p>A merge writes the new segment before deleting the ones it comes from. The last one needs room for the whole index twice. <code>TemporaryDirectory</code> needs 16 bytes for each term of the new segment: for a hundred million terms, 1.6 GB.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ranges and filters - textiplex</title>
+<meta name="description" content="Ranges on numbers, dates and keywords, how to filter without changing the ranking, and what a range costs." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="ranges; filters">Ranges and filters</h1>
+<p class="lead"><code>&gt;</code>, <code>&gt;=</code>, <code>&lt;</code> and <code>&lt;=</code> compare the values of a field. A condition with a weight of zero filters without touching the order.</p>
+
+<h2 id="ranges">Ranges</h2>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>pages:&gt;=300</code></td><td>Numbers</td><td class="result">harbor kitchen atlas</td></tr>
+<tr><td><code>rating:&lt;4</code></td><td>Floats</td><td class="result">york runner letters</td></tr>
+<tr><td><code>added:&gt;=2024-02-01</code></td><td>Dates</td><td class="result">runner clock</td></tr>
+<tr><td><code>loan:&lt;="72h"</code></td><td>Durations, in quotes</td><td class="result">runner kitchen atlas</td></tr>
+<tr><td><code>code:&gt;=NV</code></td><td>Keywords, by the order of their bytes</td><td class="result">harbor runner letters</td></tr>
+<tr><td><code>+year:&gt;=1950 +year:&lt;1990</code></td><td>Both ends: two conditions on the same field</td><td class="result">harbor kitchen letters</td></tr>
+</tbody>
+</table>
+<p>The last one is why both ends need a <code>+</code>. Without it, <code>year:&gt;=1950 year:&lt;1990</code> finds the documents that meet any of the two, which is all of them.</p>
+<p>If a document has <a href="../indexing/fields.html#several-values">several values</a> in the field, each condition can be met by a different one. A product with prices 5 and 50 is inside of <code>+price:&gt;10 +price:&lt;20</code>. When that matters, index the lowest and the highest value as two fields.</p>
+<p>On a text field a range compares each of its words, which is rarely useful.</p>
+
+<h2 id="filters" data-index="filters; weight of zero">Filter without changing the order</h2>
+<p>Every condition gives points, ranges and keywords included, and a rare value gives more than a common one. When you filter novels by a word, you want the word to decide the order, and not how rare novels are. Give the filter a weight of zero:</p>
+<pre data-example="filterScores">reader := openLibrary()
+defer reader.Close()
+
+scores(reader, "+genre:novel city")
+fmt.Println()
+scores(reader, "+genre:novel;0 city")</pre>
+<pre data-output="filterScores">runner   2.642
+harbor   0.944
+letters  0.944
+
+runner   1.698
+harbor   0.000
+letters  0.000</pre>
+<ul>
+<li>The documents are the same. In the second list, only <code>city</code> counts.</li>
+<li><code>harbor</code> and <code>letters</code> are novels without the word. They match, with no points, so they come last and in the order of the index.</li>
+<li>It is also <strong>faster</strong>: what has no weight is not scored.</li>
+</ul>
+<p>So, for a typical search with filters:</p>
+<pre data-lang="text">+state:published;0 +price:&lt;=5000;0 wooden chair</pre>
+<p>Here the words are optional. To require at least one of them, join two queries: <code>+state:published;0 &amp;&amp; wooden chair</code>. To require all, <code>+"wooden chair"</code>.</p>
+
+<h2 id="cost">What a range costs</h2>
+<p>A range reads the list of documents of every different value inside of it, so its cost depends on how many <strong>different values</strong> it covers, and not on how many documents. Years, ratings and states have a few, and are fast. A time in nanoseconds has as many as documents: <a href="../indexing/dates.html#limits">round it</a> before indexing.</p>
+<p>A few ways to help:</p>
+<ul>
+<li>Use <code>;0</code>, so that the values are not scored one by one.</li>
+<li>Put a limit on both sides if you know it.</li>
+<li>For ranges that everybody uses, like the last month or cheap products, index the answer: a keyword <code>price_band</code> with <code>low</code>, <code>medium</code> and <code>high</code>.</li>
+</ul>
+</main>
+</body>
+</html>

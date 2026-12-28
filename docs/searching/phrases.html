@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Phrases and proximity - textiplex</title>
+<meta name="description" content="What quotes do: which documents a phrase finds, how closeness changes the order, and what happens without positions." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="phrases; proximity; exact phrase">Phrases and proximity</h1>
+<p class="lead">Quotes ask for words that belong together. Documents with the exact phrase come first, then the ones with its words close to each other, and then the rest.</p>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>title:"new york"</code></td><td><em>New York</em>, then <em>New Orleans to York</em>, then <em>York: A New Guide</em></td><td class="result">harbor letters york</td></tr>
+<tr><td><code>title:new title:york</code></td><td>The same books without the phrase: the first two are tied</td><td class="result">harbor letters york</td></tr>
+<tr><td><code>summary:"harbor lights"</code></td><td>The exact phrase first</td><td class="result">harbor atlas kitchen</td></tr>
+</tbody>
+</table>
+<p>It needs the field to have <a href="../indexing/positions.html">positions</a>. <code>title</code> and <code>summary</code> have them in <a href="sample-library.html">the sample library</a>.</p>
+
+<h2 id="rank" data-index="phrases, do not filter">Phrases rank, they do not filter</h2>
+<p><code>"new york"</code> finds the documents with any of the two words, and <code>+"new york"</code> the ones with both. <strong>The words can be anywhere.</strong> What the quotes add is order.</p>
+<p>This keeps the results that people usually want to see, the ones that are almost what they asked for, below the exact ones. It also means that the last pages of a search have documents that do not have the phrase. If you must show exact matches only, ask for <code>+"new york"</code> and check the positions, as in <a href="../recipes/highlight.html#exact">highlighting</a>.</p>
+<p>Excluding is by word too: <code>-"new york"</code> leaves out every document with <em>new</em> or with <em>york</em>.</p>
+
+<h2 id="score" data-index="gap; phrase score">How close counts</h2>
+<p>A phrase is scored like one more word of the query, and a very rare one: its rarity is the sum of the ones of its words. What changes is how many times it "occurs" in the document:</p>
+<table>
+<thead>
+<tr>
+<th>In the document</th>
+<th>Occurs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The exact phrase</td>
+<td>As many times as it is there</td>
+</tr>
+<tr>
+<td>Its words with others in between, or in another order</td>
+<td><code>1 / (1 + gap)</code> of a time</td>
+</tr>
+</tbody>
+</table>
+<p>The <em>gap</em> is how many places the words are out of position, where they are closest:</p>
+<table>
+<thead>
+<tr>
+<th>Text</th>
+<th>Gap of <code>new york</code></th>
+<th>Occurs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>new york</strong></td>
+<td>0</td>
+<td>1</td>
+</tr>
+<tr>
+<td><strong>new</strong> old <strong>york</strong></td>
+<td>1</td>
+<td>1/2</td>
+</tr>
+<tr>
+<td><strong>york new</strong></td>
+<td>2</td>
+<td>1/3</td>
+</tr>
+<tr>
+<td><strong>new</strong> orleans to <strong>york</strong></td>
+<td>2</td>
+<td>1/3</td>
+</tr>
+<tr>
+<td><strong>york</strong> a <strong>new</strong> guide</td>
+<td>3</td>
+<td>1/4</td>
+</tr>
+</tbody>
+</table>
+<p>The points of the phrase are added to the ones of its words. These are the scores of the first two queries of this page, first with the phrase and then without it:</p>
+<pre data-example="phraseScores">reader := openLibrary()
+defer reader.Close()
+
+scores(reader, `title:"new york"`)
+fmt.Println()
+scores(reader, "title:new title:york")</pre>
+<pre data-output="phraseScores">harbor   3.368
+letters  2.453
+york     1.948
+
+harbor   1.684
+letters  1.684
+york     1.455</pre>
+<p><code>harbor</code> doubles its score for the exact phrase, <code>letters</code> gets a part of it and <code>york</code> a smaller one. <a href="ranking.html">Ranking</a> explains the rest of the formula.</p>
+
+<h2 id="details">Details</h2>
+<ul>
+<li><strong>Every value with more than one word is a phrase</strong>, with quotes or not. <code>wi-fi</code> and <code>new-york</code> are cut in two words, so they are ranked like <code>"wi fi"</code> and <code>"new york"</code>.</li>
+<li><strong>All the words have to be in the same field.</strong> Without a field, <code>"new york"</code> is tried in each of them.</li>
+<li><strong>More than two words</strong> work the same. The gap is measured from the first word that is out of place to the last one. A phrase is scored by its first 32 words.</li>
+<li><strong>The weight applies to the phrase too:</strong> <code>"new york";3</code>.</li>
+<li><strong>Only the words that the tokenizer returns count.</strong> If it drops stop words, <code>"bank of america"</code> and <code>"bank america"</code> are the same phrase.</li>
+<li><strong>Fuzzy terms are not part of a phrase.</strong> In <code>"new yrok"~1</code> the words are found with their typos, and the phrase is only scored if they are written right.</li>
+</ul>
+
+<h2 id="without">Without positions</h2>
+<p>A quoted value works on any text field. If it has no positions, it is the bag of its words: the same documents, ranked by those words only. The same happens to the documents of the index that were written before enabling them.</p>
+</main>
+</body>
+</html>

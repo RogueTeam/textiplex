@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Inside indexing - textiplex</title>
+<meta name="description" content="From a text to a segment, function by function: terms, pools, the two passes of BuildFrom, positions, and when memory is released." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="indexing, inside; BuildFrom">Inside indexing</h1>
+<p class="lead">Indexing is a sort. Documents arrive with their terms, and the file needs the terms with their documents. This page follows a text until it is a table.</p>
+
+<h2 id="terms" data-index="TextField, inside">From a text to its terms</h2>
+<p><code>fields.TextField</code> goes through the tokens and counts them in a map. Three things in it are not obvious:</p>
+<ul>
+<li><strong>The map goes by hash, not by the word.</strong> <code>map[uint64]*TokenDefinition</code> with the xxh3 of the word is faster than a map of strings, because it does not have to copy the word nor compare strings to find it.</li>
+<li><strong>It checks that the word is the same.</strong> Two words can have the same hash, and xxh3 is easy to attack: whoever writes the documents could make one word count as another. When it happens, a second map, <code>collided</code>, takes over with the word itself.</li>
+<li><strong>Terms point into the text.</strong> If the tokenizer did not have to change the word, its <code>Value</code> is a piece of the text. That is most of the words, and it is the reason why <a href="../indexing/text.html#aliasing">the text cannot change</a>.</li>
+</ul>
+<p>At the end the terms are sorted by bytes, which <code>BuildFrom</code> needs in the fields with positions.</p>
+
+<h3 id="terms-positions" data-index="TextFieldWithPositions, inside">With positions</h3>
+<p><code>TextFieldWithPositions</code> is the same loop, written again. It keeps an index of the term and an offset for each occurrence, 8 bytes, and then puts them together by term with a counting sort. While it does it, <code>Frequency</code> is used as a cursor, so that it takes no extra memory:</p>
+<pre data-lang="text">terms       new  old  york      frequencies 2, 1, 3
+cursors      0    2    3        where the group of each one starts
+             ...                each occurrence goes to its cursor, which advances
+cursors      2    3    6        where each group ended: subtract, and it is the frequency again</pre>
+<p>It is not a parameter of <code>TextField</code> because the common case would have to ask, for each word, whether to remember it. Repeating a loop is <a href="style.html#functions">what this project does</a> in these cases.</p>
+
+<h2 id="pools" data-index="pool, inside">Pools</h2>
+<p>A text of 300 words has some 200 different ones, and each of them is a <code>TokenDefinition</code> of 32 bytes. Asking for them one by one is what would dominate the time. A pool asks for a page of thousands and gives them in order.</p>
+<p>The cost is that a page lives as long as somebody points to any of its elements. As all the ones of a batch die together, it does not matter. Do not use a pool for things with different lives.</p>
+
+<h2 id="buildfrom" data-index="btree">BuildFrom</h2>
+<figure>
+<div class="scroll">
+<svg class="wide" viewBox="0 0 760 250" role="img" aria-label="BuildFrom first collects every document into a tree of terms for each field, and then goes through the trees in order writing the final tables">
+<text class="strong" x="120" y="20" text-anchor="middle">1. Collect</text>
+<text class="soft small" x="390" y="20" text-anchor="middle">for each field</text>
+<text class="strong" x="640" y="20" text-anchor="middle">2. Lay out</text>
+<rect class="box" x="10" y="40" width="130" height="36" />
+<text x="75" y="63" text-anchor="middle">document 0</text>
+<path class="ink" d="M140 58L250.4 93.5" />
+<path class="tip" d="M258.0 96.0L249.2 97.4L251.6 89.7Z" />
+<rect class="box" x="10" y="92" width="130" height="36" />
+<text x="75" y="115" text-anchor="middle">document 1</text>
+<path class="ink" d="M140 110L250.1 96.9" />
+<path class="tip" d="M258.0 96.0L250.5 100.9L249.6 93.0Z" />
+<rect class="box" x="10" y="144" width="130" height="36" />
+<text x="75" y="167" text-anchor="middle">document 2</text>
+<path class="ink" d="M140 162L250.7 113.2" />
+<path class="tip" d="M258.0 110.0L252.3 116.9L249.1 109.6Z" />
+<rect class="fill" x="262" y="40" width="250" height="150" />
+<text class="strong" x="387" y="64" text-anchor="middle">tree of terms, sorted</text>
+<text class="mono" x="284" y="94">new</text>
+<text class="soft" x="340" y="94">0 once, 1 once</text>
+<text class="mono" x="284" y="122">old</text>
+<text class="soft" x="340" y="122">0 once</text>
+<text class="mono" x="284" y="150">york</text>
+<text class="soft" x="340" y="150">0 once, 1 once, 2 twice</text>
+<path class="ink" d="M512 115L552.0 115.0" />
+<path class="tip" d="M560.0 115.0L552.0 119.0L552.0 111.0Z" />
+<rect class="box" x="564" y="40" width="180" height="30" />
+<text x="654" y="60" text-anchor="middle">terms</text>
+<rect class="box" x="564" y="80" width="180" height="30" />
+<text x="654" y="100" text-anchor="middle">token frequencies</text>
+<rect class="box" x="564" y="120" width="180" height="30" />
+<text x="654" y="140" text-anchor="middle">posting lists</text>
+<rect class="box" x="564" y="160" width="180" height="30" />
+<text x="654" y="180" text-anchor="middle">positions</text>
+<text class="soft small" x="387" y="222" text-anchor="middle">the document lengths of the field are collected at the same time</text>
+</svg>
+</div>
+<figcaption>The two passes of <code>BuildFrom</code>. The tree only lives during the first one. The second goes through it in order, so every table comes out sorted.</figcaption>
+</figure>
+
+<h3 id="collect">First pass: collect</h3>
+<p>It goes through the documents in order. For each field it has a <code>FieldAccumulator</code>, with a B-tree of terms, and it adds the document to the list of each term.</p>
+<ul>
+<li>Documents arrive in order, so <strong>every list ends up sorted by document</strong> without sorting anything. If the last entry of a list is of the same document, the term is repeated, and their frequencies are added.</li>
+<li>The same goes for the lengths.</li>
+<li><code>Size</code> grows with everything that will be written, so at the end it is exactly the size of the file. A test checks it.</li>
+<li>Terms are cut to 128 bytes here. Fields with positions <a href="#terms-positions">cut them before</a>, because after that two of them could become the same one.</li>
+</ul>
+
+<h3 id="layout">Second pass: lay out</h3>
+<p>Now the size of every table is known, so they are made once, with their final size. It goes field by field and, in each, term by term in order:</p>
+<ol>
+<li>The numbers of the documents of the term become a bitmap, and the bitmap, bytes. The bitmap is always the same one, reused.</li>
+<li>Its frequencies are copied to the table of the storage, and the list is dropped.</li>
+<li>If the field has positions, they are copied in the same order.</li>
+<li>The term gets its record, with where its frequencies and its posting list are.</li>
+</ol>
+<p>At the end of a field its tree is dropped too. So the memory of this pass is the tables that grow plus the accumulators that shrink, and not twice the total.</p>
+<p>Fields are visited in the order of a Go map, which changes each time. It does not matter: a field says where its things are. That is why two builds of the same documents give files with the same content in another order.</p>
+
+<h3 id="positions" data-index="positions, building">Positions</h3>
+<p>A document has its positions grouped by term, in the order of its terms. The second pass visits the terms in that same order. So for each document it is enough to remember how many positions it has already given, in <code>PositionsSource.Stored</code>: the ones of the next term are the ones that follow. This is why these fields have to be sorted and without repetitions, and <code>BuildFrom</code> checks it before starting.</p>
+<p><code>sources</code> has an entry for each document, to find it from its number. It is made once, only if some document has positions, and reused for every field.</p>
+<p>The starts of the <a href="storage.html#positions">blocks</a> are computed at the end, in one loop, when the frequencies are in their place.</p>
+
+<h2 id="save" data-index="SaveTo, inside">Save</h2>
+<p><code>save</code> writes the tables one after the other through a buffer of 4 MB. Each table is a slice of records, and it is written as it is in memory, with <code>pointers.UnsafeSliceBytes</code>. There is no encoding.</p>
+<p>Two things are written out of order. The headers of the posting lists go before their bytes and are only known after them, so their space is reserved. And the checksum needs the complete file, so it is computed at the end by mapping it.</p>
+<p>The file is written by an <code>atomicFile</code>: with another name, synced, renamed. <a href="merging.html#durability">Inside merging</a> explains why in that order.</p>
+
+<h2 id="changing">If you change this</h2>
+<ul>
+<li>Look at what is alive at each moment, not only at what is allocated. The benchmark with <code>peak-RSS-MB</code> <a href="measuring.html#memory">shows it</a>.</li>
+<li>An allocation per term, or per document, is noticed. One per field is not.</li>
+<li><code>storage/storage_dataloss_test.go</code> builds random documents and compares the index with a simple model of them. Extend it with whatever you add.</li>
+</ul>
+</main>
+</body>
+</html>

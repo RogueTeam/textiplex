@@ -3,8 +3,8 @@ package tokenizer_test
 import (
 	"testing"
 
-	"github.com/RogueTeam/textiplex/tokenizer"
-	"github.com/RogueTeam/textiplex/tokenizer/en"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
 	"github.com/stretchr/testify/assert"
 )
 

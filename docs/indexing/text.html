@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Text - textiplex</title>
+<meta name="description" content="Text fields: what the index keeps of a text, stop words, buffers you must not reuse and very long words." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="text field; TextField">Text</h1>
+<p class="lead">A text field holds the words of a text, so that each of them finds the document.</p>
+
+<h2 id="kept" data-index="frequency; length of a field">What is kept</h2>
+<pre data-example="textField">tokens := pool.New[storage.TokenDefinition](64)
+var field storage.FieldDefinition
+fields.TextField(&amp;field, tokens, "body", []byte("The foxes met another Fox at the old harbor."), en.Tokenizer)
+
+fmt.Println(field.Length, "tokens,", len(field.Tokens), "different ones")
+for _, token := range field.Tokens {
+	fmt.Printf("%-8s %d\n", token.Value, token.Frequency)
+}</pre>
+<pre data-output="textField">9 tokens, 7 different ones
+another  1
+at       1
+fox      2
+harbor   1
+met      1
+old      1
+the      2</pre>
+<p>For every different token, the index keeps how many times it occurs in the document. It also keeps how many tokens the text has. <a href="../searching/ranking.html">Ranking</a> uses both: a word counts more if it is repeated, and less in a long text.</p>
+<p>The tokens are sorted because this is the order they have in the index. The order they had in the text is gone, unless you use <a href="positions.html"><code>TextFieldWithPositions</code></a>.</p>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"fmt"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+)</pre>
+</details>
+
+<h2 id="choose-a-tokenizer">Choose a tokenizer</h2>
+<p>The last argument is a function that cuts the text. There is one for <a href="../analysis/english.html">English</a> and one for <a href="../analysis/spanish.html">Spanish</a>, and writing <a href="../analysis/custom.html">your own</a> takes a few lines.</p>
+<p>For any other language that separates words with spaces, start with <code>es.Tokenizer</code> or <code>en.Tokenizer</code> without their endings, as in <a href="../analysis/custom.html#plain">this example</a>. Whatever you choose, give the reader the same one.</p>
+
+<h3 id="stop-words" data-index="stop words">With or without stop words</h3>
+<p>Both languages also have a <code>TokenizerWithoutStopwords</code>, which drops the words that every text has: <em>the</em>, <em>of</em>, <em>and</em>.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>With stop words</th>
+<th>Without</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Size of the index</td>
+<td>larger</td>
+<td>smaller: those words are a good part of any text</td>
+</tr>
+<tr>
+<td><code>the</code> as a query</td>
+<td>returns almost every document</td>
+<td>returns nothing</td>
+</tr>
+<tr>
+<td><code>"to be or not to be"</code></td>
+<td>works</td>
+<td>has no words left</td>
+</tr>
+<tr>
+<td><a href="../searching/phrases.html">Phrases</a></td>
+<td>exact</td>
+<td><code>bank of america</code> and <code>bank america</code> are the same phrase</td>
+</tr>
+</tbody>
+</table>
+<p>Most applications do well without them. Keep them if short phrases matter, like the names of songs.</p>
+
+<h2 id="aliasing" data-index="text, must not change; buffer reuse">Do not reuse the buffer</h2>
+<p>Tokens are not copied. When a token is a piece of the text as it is, the field points into the text, so <strong>the text cannot change until <code>Writer.Batch</code> returns</strong>.</p>
+<pre data-lang="go">// Wrong: the next Read overwrites the words of the documents of the batch
+buffer := make([]byte, 64&lt;&lt;10)
+for {
+	n, err := file.Read(buffer)
+	size := fields.TextField(field, tokens, "body", buffer[:n], en.Tokenizer)
+	// ...
+}</pre>
+<p>Give each document its own <code>[]byte</code>. A conversion from a string, <code>[]byte(text)</code>, already does. The same goes for the value of a <code>KeywordField</code>.</p>
+
+<h2 id="clean" data-index="HTML, indexing">Clean the text first</h2>
+<p>The tokenizers know about letters and digits, not about formats. From <code>&lt;p class="note"&gt;Hello&lt;/p&gt;</code> they return <code>p</code>, <code>class</code>, <code>note</code>, <code>hello</code> and <code>p</code> again. Take the text out of HTML, Markdown or PDF before indexing it.</p>
+
+<h2 id="long" data-index="long tokens; 128 bytes, limit of">Very long words</h2>
+<p>A token has room for 128 bytes. A longer one is cut, so it is only found by its first 128 bytes. In natural language no word is that long. It happens with encoded data and long links, which are better left out of the text.</p>
+
+<h2 id="several">Several texts</h2>
+<p>If you search titles and bodies, index them as two fields and not as one text. Then you can give each of them <a href="../searching/ranking.html#boosts">its own weight</a>, as in <code>title:york;3 body:york</code>, and a word in a short title counts for more by itself.</p>
+<p>A query without a field, like <code>york</code>, looks in all of them.</p>
+</main>
+</body>
+</html>

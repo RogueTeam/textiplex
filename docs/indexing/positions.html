@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Positions - textiplex</title>
+<meta name="description" content="Remember where every word is, to rank phrases by how close their words are and to highlight matches. What it costs and how to read them." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="positions; TextFieldWithPositions; offsets; byte offsets">Positions</h1>
+<p class="lead">By default the index knows which documents have a word and how many times, not where. A field with positions also remembers the place of every word, so that <code>"new york"</code> puts first the documents where the two words are together.</p>
+
+<h2 id="enable">Enable them</h2>
+<p>Change one name. The arguments are the same:</p>
+<pre data-lang="go">size += fields.TextFieldWithPositions(body, tokens, "body", text, en.Tokenizer)</pre>
+<p>Nothing else changes, neither the writer, the reader nor the queries. <a href="../searching/phrases.html">Phrases and proximity</a> explains what queries do with them.</p>
+<p>They are not on by default because they make the index <a href="#cost">2 to 3 times larger</a>. If nobody will search phrases in a field, or highlight it, use <code>TextField</code>.</p>
+
+<h2 id="stored">What is stored</h2>
+<figure>
+<div class="scroll">
+<svg class="wide" viewBox="0 0 760 190" role="img" aria-label="The tokens of a text with their index and their byte offset">
+<text class="soft small" x="8" y="30">text</text>
+<text class="mono" x="34" y="64" text-anchor="middle">Y</text>
+<text class="soft small" x="34" y="92" text-anchor="middle">0</text>
+<text class="mono" x="58" y="64" text-anchor="middle">o</text>
+<text class="soft small" x="58" y="92" text-anchor="middle">1</text>
+<text class="mono" x="82" y="64" text-anchor="middle">r</text>
+<text class="soft small" x="82" y="92" text-anchor="middle">2</text>
+<text class="mono" x="106" y="64" text-anchor="middle">k</text>
+<text class="soft small" x="106" y="92" text-anchor="middle">3</text>
+<text class="soft small" x="130" y="92" text-anchor="middle">4</text>
+<text class="mono" x="154" y="64" text-anchor="middle">i</text>
+<text class="soft small" x="154" y="92" text-anchor="middle">5</text>
+<text class="mono" x="178" y="64" text-anchor="middle">s</text>
+<text class="soft small" x="178" y="92" text-anchor="middle">6</text>
+<text class="soft small" x="202" y="92" text-anchor="middle">7</text>
+<text class="mono" x="226" y="64" text-anchor="middle">o</text>
+<text class="soft small" x="226" y="92" text-anchor="middle">8</text>
+<text class="mono" x="250" y="64" text-anchor="middle">l</text>
+<text class="soft small" x="250" y="92" text-anchor="middle">9</text>
+<text class="mono" x="274" y="64" text-anchor="middle">d</text>
+<text class="soft small" x="274" y="92" text-anchor="middle">10</text>
+<text class="mono" x="298" y="64" text-anchor="middle">.</text>
+<text class="soft small" x="298" y="92" text-anchor="middle">11</text>
+<text class="soft small" x="322" y="92" text-anchor="middle">12</text>
+<text class="mono" x="346" y="64" text-anchor="middle">N</text>
+<text class="soft small" x="346" y="92" text-anchor="middle">13</text>
+<text class="mono" x="370" y="64" text-anchor="middle">e</text>
+<text class="soft small" x="370" y="92" text-anchor="middle">14</text>
+<text class="mono" x="394" y="64" text-anchor="middle">w</text>
+<text class="soft small" x="394" y="92" text-anchor="middle">15</text>
+<text class="soft small" x="418" y="92" text-anchor="middle">16</text>
+<text class="mono" x="442" y="64" text-anchor="middle">Y</text>
+<text class="soft small" x="442" y="92" text-anchor="middle">17</text>
+<text class="mono" x="466" y="64" text-anchor="middle">o</text>
+<text class="soft small" x="466" y="92" text-anchor="middle">18</text>
+<text class="mono" x="490" y="64" text-anchor="middle">r</text>
+<text class="soft small" x="490" y="92" text-anchor="middle">19</text>
+<text class="mono" x="514" y="64" text-anchor="middle">k</text>
+<text class="soft small" x="514" y="92" text-anchor="middle">20</text>
+<text class="soft small" x="538" y="92" text-anchor="middle">21</text>
+<text class="mono" x="562" y="64" text-anchor="middle">i</text>
+<text class="soft small" x="562" y="92" text-anchor="middle">22</text>
+<text class="mono" x="586" y="64" text-anchor="middle">s</text>
+<text class="soft small" x="586" y="92" text-anchor="middle">23</text>
+<text class="soft small" x="610" y="92" text-anchor="middle">24</text>
+<text class="mono" x="634" y="64" text-anchor="middle">n</text>
+<text class="soft small" x="634" y="92" text-anchor="middle">25</text>
+<text class="mono" x="658" y="64" text-anchor="middle">o</text>
+<text class="soft small" x="658" y="92" text-anchor="middle">26</text>
+<text class="mono" x="682" y="64" text-anchor="middle">t</text>
+<text class="soft small" x="682" y="92" text-anchor="middle">27</text>
+<text class="mono" x="706" y="64" text-anchor="middle">.</text>
+<text class="soft small" x="706" y="92" text-anchor="middle">28</text>
+<path class="line" d="M22 74H718" />
+<path class="red" d="M24 104V112H116V104" />
+<text class="strong" x="70" y="132" text-anchor="middle">0</text>
+<path class="ink" d="M144 104V112H188V104" />
+<text class="strong" x="166" y="132" text-anchor="middle">1</text>
+<path class="ink" d="M216 104V112H284V104" />
+<text class="strong" x="250" y="132" text-anchor="middle">2</text>
+<path class="ink" d="M336 104V112H404V104" />
+<text class="strong" x="370" y="132" text-anchor="middle">3</text>
+<path class="red" d="M432 104V112H524V104" />
+<text class="strong" x="478" y="132" text-anchor="middle">4</text>
+<path class="ink" d="M552 104V112H596V104" />
+<text class="strong" x="574" y="132" text-anchor="middle">5</text>
+<path class="ink" d="M624 104V112H692V104" />
+<text class="strong" x="658" y="132" text-anchor="middle">6</text>
+<text x="722" y="64"></text>
+<text class="soft small" x="22" y="162">Byte offsets are the small numbers; token indexes, the bold ones. york is token 0 at byte 0, and token 4 at byte 17.</text>
+</svg>
+</div>
+<figcaption>What a field with positions remembers about every token.</figcaption>
+</figure>
+<p>For every token of the text, two numbers:</p>
+<ul>
+<li><strong>Its index among the tokens</strong> of the field, from 0. The distance between two words is the difference of their indexes. It counts only what the tokenizer returns: without stop words, <em>bank</em> and <em>america</em> are neighbors in <em>bank of america</em>.</li>
+<li><strong>The byte in the text where its word starts.</strong> It is what you need to <a href="../recipes/highlight.html">highlight</a> it.</li>
+</ul>
+<p>The words themselves are not repeated, since the term already has them.</p>
+
+<h2 id="read" data-index="PositionsOf">Read them</h2>
+<pre data-example="positions">index := &amp;reader.Storage
+field := index.Fields.Map[xxh3.HashString("body")]
+token, found := field.Tokens.GetString("york") // as the tokenizer returns it
+if !found {
+	return
+}
+for i, frequency := range index.FrequenciesOf(token) {
+	id := index.DocumentsIds[frequency.DocumentIndex].Value.Bytes()
+	positions, offsets := index.PositionsOf(token, i)
+	fmt.Printf("%s: %d times, tokens %v, bytes %v\n", id, frequency.Frequency, positions, offsets)
+}
+// END</pre>
+<pre data-output="positions">cities: 2 times, tokens [0 4], bytes [0 17]</pre>
+<p><code>PositionsOf</code> takes a term of the index and the place of the document in its list of frequencies. The slices it returns are the index itself: do not modify them, and do not keep them after closing the reader. It returns <code>nil</code> for a document that has no positions.</p>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"fmt"
+	"github.com/zeebo/xxh3"
+)</pre>
+</details>
+
+<h2 id="rules">Rules</h2>
+<ul>
+<li><strong>You can enable them on an existing index.</strong> New documents get them and the old ones do not. Both are found as always, and the ones without positions get no points for phrases. To have them everywhere, index the old documents again.</li>
+<li><strong>A field listed twice in a document keeps none</strong>, as there would be two texts. Join the texts first.</li>
+<li><strong>A tokenizer of your own has to set <code>Offset</code></strong> if you want to highlight. Phrases do not need it. The ones of textiplex do it already.</li>
+<li><strong>An index with positions cannot be opened by v1.</strong> Without them, it can.</li>
+</ul>
+
+<h2 id="cost" data-index="positions, cost of">What they cost</h2>
+<p>Every token of the text takes 8 more bytes in the index, plus 0.25 for every different token of each document. How much larger that makes the index depends on how much documents repeat their words:</p>
+<table>
+<thead>
+<tr>
+<th>Texts</th>
+<th>Without</th>
+<th>With</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>20,000 generated texts of 300 words</td>
+<td>48.8 MB</td>
+<td>95.6 MB</td>
+<td>2.0 times</td>
+</tr>
+<tr>
+<td>14,826 pages of technical documentation, no stop words</td>
+<td>33.5 MB</td>
+<td>80.3 MB</td>
+<td>2.4 times</td>
+</tr>
+<tr>
+<td>The same pages, with stop words</td>
+<td>37.9 MB</td>
+<td>104.4 MB</td>
+<td>2.8 times</td>
+</tr>
+</tbody>
+</table>
+<p>On a compressed filesystem the difference is larger in proportion, because positions compress worse than the rest: zstd halves them.</p>
+<p>Indexing the texts of the first row takes 7% more time and 20% more memory. In searches, only quoted values pay for them: from 16% more time to 4 times as long, when the words are in every document. The pages with positions stay on disk until a phrase needs them. The <a href="https://github.com/RogueTeam/textiplex#positions">README</a> has each measurement.</p>
+</main>
+</body>
+</html>

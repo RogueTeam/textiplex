@@ -1,4 +1,4 @@
-module github.com/RogueTeam/textiplex
+module github.com/RogueTeam/textiplex/v2
 
 go 1.27.4
 

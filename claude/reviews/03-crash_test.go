@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/RogueTeam/textiplex"
+	"github.com/RogueTeam/textiplex/v2"
 )
 
 // Kills Writer.Merge with SIGKILL at random points, over and over, then lets it

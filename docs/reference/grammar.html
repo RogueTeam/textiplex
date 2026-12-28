@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Query grammar - textiplex</title>
+<meta name="description" content="The formal grammar of the query strings and how they are split into pieces, for whoever writes queries from a program or changes the parser." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="grammar; EBNF; lexer">Query grammar</h1>
+<p class="lead">The exact rules of the <a href="../searching/query-language.html">query language</a>. Read that page to write queries, and this one to understand why one does not parse.</p>
+
+<h2 id="grammar">Grammar</h2>
+<pre data-lang="text">query = { term } { join }
+join  = ( "||" | "&amp;&amp;" | "&amp;!" ) term { term }
+term  = [ "+" | "-" ] value [ ":" [ "&gt;=" | "&lt;=" | "&gt;" | "&lt;" ] value ]
+        [ ";" ( float | int ) ] [ "~" int ]
+value = date | float | int | phrase | word</pre>
+<ul>
+<li>In <code>value:value</code>, the first one is the name of the field.</li>
+<li>A query can be empty, and it can start with a join, which does nothing then.</li>
+<li>Spaces are allowed between any two pieces, and are only needed where two of them would become one.</li>
+</ul>
+
+<h2 id="pieces" data-index="tokens, of a query">Pieces</h2>
+<p>Before applying the grammar, the string is split into pieces. At each point the first of these that fits is taken, <strong>in this order</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Piece</th>
+<th>Looks like</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Space</td>
+<td>Space, tab or new line. Ignored</td>
+</tr>
+<tr>
+<td>Join</td>
+<td><code>&amp;!</code>, <code>&amp;&amp;</code>, <code>||</code></td>
+</tr>
+<tr>
+<td>Sign</td>
+<td><code>:</code>, <code>;</code>, <code>~</code></td>
+</tr>
+<tr>
+<td>Condition</td>
+<td><code>+</code>, <code>-</code></td>
+</tr>
+<tr>
+<td>Comparison</td>
+<td><code>&lt;=</code>, <code>&gt;=</code>, <code>&lt;</code>, <code>&gt;</code></td>
+</tr>
+<tr>
+<td>Date</td>
+<td><code>2024-05-01</code>, with quotes or not</td>
+</tr>
+<tr>
+<td>Float</td>
+<td><code>4.5</code>, with quotes or not</td>
+</tr>
+<tr>
+<td>Int</td>
+<td><code>42</code>, with quotes or not</td>
+</tr>
+<tr>
+<td>Phrase</td>
+<td><code>"…"</code>, where <code>\"</code> is a quote</td>
+</tr>
+<tr>
+<td>Word</td>
+<td>A letter or a digit of any alphabet, and then letters, digits, marks and any of <code>! % " # $ &amp; ' ( ) * + , - . / &lt; = &gt; ? @ [ \ ] ^ _ ` { | }</code></td>
+</tr>
+</tbody>
+</table>
+<p>The order explains the cases that surprise:</p>
+<ul>
+<li><code>2fa</code> is an int, <code>2</code>, and a word, <code>fa</code>. That is two terms.</li>
+<li><code>10.0.0.7</code> is a float, <code>10.0</code>, and then <code>.0.7</code>, which is nothing: an error.</li>
+<li><code>floor:-1</code> has a condition where there should be a value.</li>
+<li><code>fox||dog</code> is one word, because <code>|</code> can be part of it once it started.</li>
+<li><code>@harbor</code> starts with something that is not a piece.</li>
+</ul>
+
+<h2 id="quotes">Quotes</h2>
+<p>What is between quotes is read like a string of Go: <code>\"</code>, <code>\\</code>, <code>\n</code>, <code>\t</code> and <code>\u00e9</code> mean the same. Any other backslash is an error. New lines are allowed as they are.</p>
+<p>From a program, <code>strconv.Quote</code> writes any value correctly.</p>
+
+<h2 id="compile">From the string to the query</h2>
+<pre data-example="grammar">parsed, err := dorks.Parse(strings.NewReader(`+title:"new york";2 year:&gt;=1950 fox~1 || atlas`))
+if err != nil {
+	fmt.Println(err)
+	return
+}
+for _, dork := range parsed.Dorks {
+	fmt.Printf("operator %d, %q", dork.Operator, dork.Keyword)
+	if dork.Match != nil {
+		fmt.Printf(", comparison %d, %q", dork.Match.Operator, dork.Match.Value)
+	}
+	if dork.Boost != nil {
+		fmt.Printf(", weight %g", *dork.Boost)
+	}
+	if dork.Fuzzy != nil {
+		fmt.Printf(", typos %d", *dork.Fuzzy)
+	}
+	fmt.Println()
+}
+fmt.Println("joined with ||:", len(parsed.Joined[0].OrQuery))</pre>
+<pre data-output="grammar">operator 1, "title", comparison 0, "new york", weight 2
+operator 0, "year", comparison 1, "1950"
+operator 0, "fox", typos 1
+joined with ||: 1</pre>
+<p><code>Compile</code> does the rest: it cuts each value with the tokenizer of its field. A value with several terms becomes a condition for each one, all with the same operator, and a <a href="../searching/phrases.html">phrase</a>. A value without terms disappears.</p>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"fmt"
+	"strings"
+	"github.com/RogueTeam/textiplex/v2/dorks"
+)</pre>
+</details>
+<p>The grammar is written in the tags of the structures of <a href="dorks.html#tree"><code>dorks</code></a>, for the parser <a href="https://github.com/alecthomas/participle">participle</a>. <a href="../extending/new-syntax.html">New query syntax</a> shows how to change it.</p>
+</main>
+</body>
+</html>

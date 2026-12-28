@@ -3,7 +3,7 @@ package levenshtein
 import (
 	"iter"
 
-	"github.com/RogueTeam/textiplex/storage"
+	"github.com/RogueTeam/textiplex/v2/storage"
 )
 
 const (

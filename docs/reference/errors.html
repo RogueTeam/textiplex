@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Errors - textiplex</title>
+<meta name="description" content="Every error that textiplex can return, when it happens and what to do." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="errors">Errors</h1>
+<p class="lead">Errors are wrapped with what was being done. Compare them with <code>errors.Is</code>, and print them completely: the message says which file and which value.</p>
+<pre data-lang="go">err := reader.Reset(directory)
+switch {
+case errors.Is(err, storage.ErrCorrupt):
+	// restore the index from a copy, or make it again
+case errors.Is(err, storage.ErrUnsupportedVersion):
+	// it was written by a newer version of textiplex
+case errors.Is(err, os.ErrNotExist):
+	// the directory is not there
+}</pre>
+
+<h2 id="variables" data-index="errors.Is">Variables</h2>
+<p>All of them are in <code>storage</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Error</th>
+<th>Returned by</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ErrCorrupt</code></td>
+<td>Open, verify, merge</td>
+<td>The file is damaged, was cut or is not an index</td>
+</tr>
+<tr>
+<td><code>ErrChecksum</code></td>
+<td><code>Verify</code>, and merges with <code>VerifySegments</code></td>
+<td>The bytes changed since it was written. It is also an <code>ErrCorrupt</code></td>
+</tr>
+<tr>
+<td><code>ErrUnsupportedVersion</code></td>
+<td>Open</td>
+<td>The file is of a version that this release does not know</td>
+</tr>
+<tr>
+<td><code>ErrValueTooLong</code></td>
+<td><code>Batch</code>, <code>BuildFrom</code></td>
+<td>The id of a document has more than 128 bytes</td>
+</tr>
+<tr>
+<td><code>ErrTooManyDocuments</code></td>
+<td><code>Batch</code>, <code>Merge</code>, <code>BuildFrom</code></td>
+<td>More than 4,294,967,295 documents in a file</td>
+</tr>
+<tr>
+<td><code>ErrInvalidPositions</code></td>
+<td><code>Batch</code>, <code>BuildFrom</code></td>
+<td>A <code>FieldDefinition</code> made by hand whose positions do not add up. <code>fields</code> never makes one</td>
+</tr>
+</tbody>
+</table>
+<p>The errors of files and directories are the ones of <code>os</code>: <code>os.ErrNotExist</code>, <code>os.ErrPermission</code>, and a full disk as <code>syscall.ENOSPC</code>.</p>
+
+<h2 id="writer">Writer</h2>
+<ul>
+<li><strong><code>Batch</code></strong> returns an error if a document is not valid or if it cannot write. There is no segment then, and you can try again.</li>
+<li><strong><code>Merge</code></strong> returns the errors of all the merges that failed, joined. The segments that it could not merge are still there.</li>
+</ul>
+
+<h2 id="reader">Reader</h2>
+<ul>
+<li><strong><code>Reset</code></strong> returns the errors of opening, and two of its own: that the directory is empty, or that it has more than one segment. <a href="../searching/reader.html#reset">If it fails, the reader is closed</a>.</li>
+<li><strong><code>QueryString</code></strong> returns an error if the query does not parse, with the place, or if the reader is not open.</li>
+<li><strong>The results have no errors.</strong> A damaged index loses results, and an index that is closed while you read ends the list.</li>
+</ul>
+
+<h2 id="not-errors" data-index="silent failures">Things that are not errors</h2>
+<p>These find nothing, or less than you expect, without saying it. <a href="../operating/troubleshooting.html">Troubleshooting</a> helps with them:</p>
+<ul>
+<li>A field that does not exist, or whose name is written in another way.</li>
+<li>A field that the reader analyzes in another way than when it was indexed.</li>
+<li>A value that is not of the kind of the field, like <code>year:abc</code>.</li>
+<li>A term over 128 bytes, which is cut.</li>
+<li>A fuzzy term when they are not enabled.</li>
+</ul>
+</main>
+</body>
+</html>

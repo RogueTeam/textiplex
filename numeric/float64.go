@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 
-	"github.com/RogueTeam/textiplex/constraints"
+	"github.com/RogueTeam/textiplex/v2/constraints"
 )
 
 // Encodes a float64 so negative numbers can still be sorted before

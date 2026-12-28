@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Limits - textiplex</title>
+<meta name="description" content="What textiplex does not do, on purpose, and the numbers where each thing ends." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="limits; limitations; trade-offs">Limits</h1>
+<p class="lead">textiplex does one thing: finding the documents that have some words, in very large collections and with little memory. A good part of that comes from what it leaves out.</p>
+
+<h2 id="not" data-index="features, missing">What it does not do</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Store the documents.</strong> A search returns ids</td>
+<td>Your database. It already has them</td>
+</tr>
+<tr>
+<td><strong>Edit or delete a document</strong></td>
+<td><a href="../indexing/updates.html">Four ways</a> of working with data that changes</td>
+</tr>
+<tr>
+<td><strong>Search in several segments at once</strong></td>
+<td><a href="../indexing/writer.html#merge">Merge</a> before opening</td>
+</tr>
+<tr>
+<td><strong>Filter by exact phrase</strong></td>
+<td>Phrases <a href="../searching/phrases.html#rank">rank</a>. To filter, <a href="../recipes/highlight.html#exact">check the positions</a></td>
+</tr>
+<tr>
+<td><strong>Wildcards and regular expressions</strong></td>
+<td><a href="../recipes/autocomplete.html">Prefixes</a> and <a href="../searching/fuzzy.html">fuzzy terms</a></td>
+</tr>
+<tr>
+<td><strong>Parentheses in queries</strong></td>
+<td><a href="../searching/query-language.html#joins">Joins</a>, from left to right</td>
+</tr>
+<tr>
+<td><strong>Cut Chinese, Japanese or Thai into words</strong></td>
+<td><a href="../analysis/custom.html">A tokenizer of your own</a></td>
+</tr>
+<tr>
+<td><strong>Search by meaning, or by location</strong></td>
+<td>Another tool, next to this one</td>
+</tr>
+<tr>
+<td><strong>Distribute an index among machines</strong></td>
+<td>An index per part of your data, and put the results together</td>
+</tr>
+<tr>
+<td><strong>Run outside of Linux</strong></td>
+<td>A container</td>
+</tr>
+<tr>
+<td><strong>Compress</strong></td>
+<td><a href="memory.html#compression">The filesystem</a></td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="numbers" data-index="maximum">Numbers</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>At most</th>
+<th>Beyond it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Id of a document</td>
+<td>128 bytes</td>
+<td><code>Batch</code> returns <code>storage.ErrValueTooLong</code></td>
+</tr>
+<tr>
+<td>Term</td>
+<td>128 bytes</td>
+<td>It is cut. <a href="../indexing/keywords.html#long">Only its beginning finds it</a></td>
+</tr>
+<tr>
+<td>Documents in an index</td>
+<td>4,294,967,295</td>
+<td><code>storage.ErrTooManyDocuments</code></td>
+</tr>
+<tr>
+<td>Text of a field with positions</td>
+<td>4 GB</td>
+<td>The offsets are wrong</td>
+</tr>
+<tr>
+<td>Words in a field of a document</td>
+<td>4,294,967,295</td>
+<td></td>
+</tr>
+<tr>
+<td>Fields</td>
+<td>No limit</td>
+<td>A word without a field <a href="performance.html#searching">looks in all of them</a></td>
+</tr>
+<tr>
+<td>Dates</td>
+<td>From 1678 to 2262</td>
+<td><a href="../indexing/dates.html#limits">The value is meaningless</a></td>
+</tr>
+<tr>
+<td>Terms of a phrase that are ranked</td>
+<td>32</td>
+<td>The rest are only words</td>
+</tr>
+<tr>
+<td>Typos in a fuzzy term</td>
+<td>3</td>
+<td>Treated as 3</td>
+</tr>
+<tr>
+<td>Length of a fuzzy term</td>
+<td>59 bytes</td>
+<td>Only the exact word is found</td>
+</tr>
+<tr>
+<td>Terms of a fuzzy term, in each field</td>
+<td>10</td>
+<td><a href="../searching/fuzzy.html#limits"><code>LevenshteinM</code></a> changes it</td>
+</tr>
+<tr>
+<td>Size of an index</td>
+<td>Your disk</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>The largest index known is the English Wikipedia: 25.6 million documents and 70 GB.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Spanish - textiplex</title>
+<meta name="description" content="What es.Tokenizer does to Spanish words: accents, plurals, adverbs and stop words." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="Spanish; es.Tokenizer; accents">Spanish</h1>
+<p class="lead"><code>es.Tokenizer</code> puts words in lower case, removes accents and takes off the endings of plurals and adverbs, so that <em>cancion</em> finds <em>Canciones</em>.</p>
+<table class="tokens" data-tokenizer="es">
+<thead><tr><th>Text</th><th>Notes</th><th>Terms</th></tr></thead>
+<tbody>
+<tr><td><code>canción CANCIONES cancion</code></td><td>Accents do not matter, in either side</td><td class="result"><code>cancion</code> <code>cancion</code> <code>cancion</code></td></tr>
+<tr><td><code>libro libros</code></td><td>Plurals in <em>-s</em></td><td class="result"><code>libro</code> <code>libro</code></td></tr>
+<tr><td><code>rápida rápidamente</code></td><td>Adverbs in <em>-mente</em></td><td class="result"><code>rapida</code> <code>rapida</code></td></tr>
+<tr><td><code>pingüino</code></td><td><em>ü</em> is a <em>u</em></td><td class="result"><code>pinguino</code></td></tr>
+<tr><td><code>año ano</code></td><td><strong><em>ñ</em> stays</strong>: they are different words</td><td class="result"><code>año</code> <code>ano</code></td></tr>
+</tbody>
+</table>
+
+<h2 id="rules">What it does</h2>
+<ol>
+<li>Lower case, and <code>á é í ó ú ü</code> become <code>a e i o u</code>. <code>ñ</code> stays, because it is another letter.</li>
+<li>The first of these endings that applies:</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Ending</th>
+<th>In words of</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-mente</code></td>
+<td>7 bytes or more</td>
+</tr>
+<tr>
+<td><code>-es</code></td>
+<td>5 or more</td>
+</tr>
+<tr>
+<td><code>-s</code></td>
+<td>4 or more</td>
+</tr>
+</tbody>
+</table>
+<p>Lengths are in bytes, and a letter with an accent takes two.</p>
+<p>Removing the accents has two advantages. People often leave them out when they search, and <a href="../searching/fuzzy.html#edits">fuzzy terms</a> count bytes, so a letter with an accent would be more than one typo.</p>
+
+<h2 id="limits">What it does not do</h2>
+<p>Only plurals and adverbs. Genders and verbs are different terms:</p>
+<table class="tokens" data-tokenizer="es">
+<thead><tr><th>Text</th><th>Notes</th><th>Terms</th></tr></thead>
+<tbody>
+<tr><td><code>niño niña</code></td><td>Genders are different</td><td class="result"><code>niño</code> <code>niña</code></td></tr>
+<tr><td><code>correr corriendo corrió</code></td><td>And so are verbs</td><td class="result"><code>correr</code> <code>corriendo</code> <code>corrio</code></td></tr>
+<tr><td><code>luz luces</code></td><td>And the plurals that change a letter</td><td class="result"><code>luz</code> <code>luc</code></td></tr>
+<tr><td><code>crisis</code></td><td>Some words that are not plurals lose the <em>s</em></td><td class="result"><code>crisi</code></td></tr>
+</tbody>
+</table>
+<p>As in English, two forms that become different terms can be joined with <a href="custom.html#synonyms">synonyms</a>.</p>
+
+<h2 id="stop-words">Stop words</h2>
+<p><code>es.TokenizerWithoutStopwords</code> drops about 85 words: articles, prepositions, pronouns, conjunctions and some verbs and adverbs.</p>
+<table class="tokens" data-tokenizer="es-stop">
+<thead><tr><th>Text</th><th>Notes</th><th>Terms</th></tr></thead>
+<tbody>
+<tr><td><code>las luces del puerto de Nueva York</code></td><td></td><td class="result"><code>luc</code> <code>puerto</code> <code>nueva</code> <code>york</code></td></tr>
+<tr><td><code>¿qué es un reloj?</code></td><td></td><td class="result"><code>reloj</code></td></tr>
+</tbody>
+</table>
+<p>They are compared without accents and without endings. <a href="https://github.com/RogueTeam/textiplex/blob/main/tokenizer/es/stopwords.go">The list</a> is in the source.</p>
+</main>
+</body>
+</html>

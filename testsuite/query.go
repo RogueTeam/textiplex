@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"strings"
 
-	"github.com/RogueTeam/textiplex/levenshtein"
-	"github.com/RogueTeam/textiplex/query"
-	"github.com/RogueTeam/textiplex/storage"
+	"github.com/RogueTeam/textiplex/v2/levenshtein"
+	"github.com/RogueTeam/textiplex/v2/query"
+	"github.com/RogueTeam/textiplex/v2/storage"
 )
 
 // RunQuery filters then scores a query against s, returning the ranked doc

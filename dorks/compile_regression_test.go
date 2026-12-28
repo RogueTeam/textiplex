@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/RogueTeam/textiplex/dorks"
-	"github.com/RogueTeam/textiplex/tokenizer"
-	"github.com/RogueTeam/textiplex/tokenizer/en"
-	"github.com/RogueTeam/textiplex/tokenizer/keyword"
+	"github.com/RogueTeam/textiplex/v2/dorks"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/keyword"
 	"github.com/stretchr/testify/assert"
 	"github.com/zeebo/xxh3"
 )
@@ -40,7 +40,7 @@ func TestParseAsciiQueriesUnchanged(t *testing.T) {
 	assertions := assert.New(t)
 
 	parsed, err := dorks.Parse(strings.NewReader(`+age:>=30 -country:UK name:jon~1 title:x;2 "New York" C++ a-b`))
-	if !assertions.NoError(err) ||  !assertions.Len(parsed.Dorks, 7) {
+	if !assertions.NoError(err) || !assertions.Len(parsed.Dorks, 7) {
 		return
 	}
 	d := parsed.Dorks

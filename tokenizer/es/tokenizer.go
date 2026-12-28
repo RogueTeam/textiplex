@@ -3,7 +3,7 @@ package es
 import (
 	"iter"
 
-	"github.com/RogueTeam/textiplex/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
 )
 
 // Tokenizer lowers tokens, folds accents (keeping ñ) and strips common

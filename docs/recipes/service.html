@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>A search service - textiplex</title>
+<meta name="description" content="Put an index behind HTTP: a handler, changing the index without stopping, several processes and what to watch." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="HTTP; server; service; reload">A search service</h1>
+<p class="lead">textiplex has no server of its own because the one you have is enough. This is a handler that answers in JSON, and that can change its index while it works.</p>
+<pre data-example="Server">// Server answers /search?q=words&amp;page=2 with the ids of the results in JSON.
+type Server struct {
+	Reader textiplex.Reader
+}</pre>
+<pre data-example="func:ServeHTTP">func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	typed := r.FormValue("q")
+	if len(typed) &gt; 200 {
+		http.Error(w, "the search is too long", http.StatusBadRequest)
+		return
+	}
+	page, _ := strconv.Atoi(r.FormValue("page"))
+	page = min(max(page, 1), 50)
+
+	found, err := s.Reader.QueryString(uint((page-1)*pageSize), textiplex.SortFieldBM25, false, SearchBox(typed, true))
+	if err != nil {
+		http.Error(w, "the search is not available", http.StatusServiceUnavailable)
+		return
+	}
+	ids := make([]string, 0, pageSize)
+	for id := range found {
+		if ids = append(ids, string(id)); len(ids) == pageSize {
+			break
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(ids)
+}</pre>
+<pre data-example="func:Open">// Open changes the index for the one in directory. If that one is not good, the
+// current one stays.
+func (s *Server) Open(directory string) (err error) {
+	var trial textiplex.Reader
+	if err = trial.Reset(directory); err != nil {
+		return err
+	}
+	if err = trial.Close(); err != nil {
+		return err
+	}
+	return s.Reader.Reset(directory)
+}</pre>
+<pre data-example="service">directory, _ := os.MkdirTemp("", "library")
+defer os.RemoveAll(directory)
+if err := indexLibrary(directory); err != nil {
+	fmt.Println(err)
+	return
+}
+server := &amp;Server{Reader: textiplex.Reader{DefaultTokenizer: en.Tokenizer, FieldTokenizers: libraryTokenizers}}
+if err := server.Open(directory); err != nil {
+	fmt.Println(err)
+	return
+}
+defer server.Reader.Close()
+
+for _, address := range []string{"/search?q=new+york", "/search?q=old+%22kitchen", "/search?q=nothing+here"} {
+	answer := httptest.NewRecorder()
+	server.ServeHTTP(answer, httptest.NewRequest("GET", address, nil))
+	fmt.Print(answer.Code, " ", answer.Body)
+}
+fmt.Println(server.Open("/nowhere") != nil)</pre>
+<pre data-output="service">200 ["harbor","york","letters"]
+200 ["kitchen"]
+200 []
+true</pre>
+<p><code>SearchBox</code> is <a href="../searching/user-input.html#quote">this function</a>: it makes a valid query of anything.</p>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"github.com/RogueTeam/textiplex/v2"
+)</pre>
+</details>
+
+<h2 id="reload" data-index="hot reload; reload">Change the index</h2>
+<p><code>Open</code> tries the new index before letting go of the current one, because a <code>Reset</code> that fails <a href="../searching/reader.html#reset">leaves the reader closed</a>. Call it when there is a new index:</p>
+<ul>
+<li><strong>From the same process</strong>, after writing it.</li>
+<li><strong>With a signal</strong>, if another process writes it. <code>SIGHUP</code> is the usual one.</li>
+<li><strong>By looking</strong> every minute whether there is a newer directory.</li>
+</ul>
+<p>For the last two, whoever writes the index needs a way of saying <em>this one is complete</em>. Write it in a directory with another name and rename it at the end. A rename happens at once, so you never see half of an index.</p>
+<pre data-lang="text">/var/lib/shop/index-2024-05-01        in use
+/var/lib/shop/index-2024-05-02.new    being written
+/var/lib/shop/index-2024-05-02        renamed when it was ready</pre>
+
+<h2 id="processes" data-index="processes, several">Several processes</h2>
+<p>Any number of processes can open the same index. It is read only, and they all share the same pages of memory. Only one process at a time should <a href="../indexing/writer.html">write in a directory</a>.</p>
+<p>On several machines, write the index in one and copy the <code>.seg</code> to the rest. It is a file that never changes: <code>rsync</code>, a bucket or an image of a container all work. <a href="../operating/reliability.html#verify">Check it</a> after copying.</p>
+
+<h2 id="watch" data-index="monitoring">What to watch</h2>
+<ul>
+<li><strong>The time of each search</strong>, and the queries that take the longest. They are usually <a href="../searching/ranges.html#cost">ranges with many values</a> or <a href="../searching/fuzzy.html#cost">fuzzy terms</a>.</li>
+<li><strong>The searches without results.</strong> It is the best list there is of what to improve: words that people use and your documents do not.</li>
+<li><strong>Reads from disk.</strong> If they do not go down after a while, the index <a href="../operating/memory.html">does not fit in memory</a>.</li>
+<li><strong>The age of the index</strong>, if it is written every night. An index that stopped changing gives no errors.</li>
+</ul>
+</main>
+</body>
+</html>

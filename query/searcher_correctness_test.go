@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/RogueTeam/textiplex/levenshtein"
-	"github.com/RogueTeam/textiplex/query"
-	"github.com/RogueTeam/textiplex/storage"
-	"github.com/RogueTeam/textiplex/testsuite"
+	"github.com/RogueTeam/textiplex/v2/levenshtein"
+	"github.com/RogueTeam/textiplex/v2/query"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/testsuite"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -226,6 +226,74 @@ func TestMustUnfieldedKeywordMatchesAnyField(t *testing.T) {
 // ══════════════════════════════════════════════════════════════════════════════
 // BM25 scores
 // ══════════════════════════════════════════════════════════════════════════════
+
+// The scorer has several copies of its loop: one for each combination of tables
+// that have an entry for every document, each by groups of eight documents and
+// then one by one, and the AVX2 one by groups of 64. All of them have to give what
+// the formula says.
+func TestBM25MatchesFormula(t *testing.T) {
+	const field = uint64(0x77)
+	tolerance := 1e-5
+	if query.ForceSimd {
+		tolerance = 1e-3 // AVX2 divides by multiplying by an approximate reciprocal
+	}
+	r := rand.New(rand.NewPCG(3, 5))
+	for _, docCount := range []int{1, 7, 8, 9, 63, 64, 65, 200} {
+		// How often a document lacks the field, and the token when it has the field
+		for _, lacks := range [][2]int{{0, 0}, {0, 3}, {4, 0}, {4, 3}} {
+			t.Run(fmt.Sprintf("docs=%d lacks=%v", docCount, lacks), func(t *testing.T) {
+				assertions := assert.New(t)
+
+				type Document struct{ Frequency, Length float64 }
+				var expect []Document
+				var docs []*storage.Document
+				var withField, withToken, totalLength float64
+				for i := range docCount {
+					id := fmt.Sprintf("%03d", i)
+					if i > 0 && lacks[0] > 0 && i%lacks[0] == 0 {
+						docs = append(docs, testsuite.MakeDoc(id))
+						expect = append(expect, Document{})
+						continue
+					}
+					doc := Document{Length: float64(1 + r.IntN(40))}
+					tokens := []*storage.TokenDefinition{testsuite.MakeToken("other", 1)}
+					if i == 0 || lacks[1] == 0 || i%lacks[1] != 0 {
+						doc.Frequency = float64(1 + r.IntN(9))
+						tokens = append(tokens, testsuite.MakeToken("token", uint32(doc.Frequency)))
+						withToken++
+					}
+					withField++
+					totalLength += doc.Length
+					docs = append(docs, testsuite.MakeDoc(id, testsuite.MakeField(field, uint32(doc.Length), tokens...)))
+					expect = append(expect, doc)
+				}
+				var s storage.Storage
+				if !assertions.NoError(s.BuildFrom(docs...)) {
+					return
+				}
+
+				const boost = 2.5
+				q := &query.SimpleQuery{}
+				q.Musts.FieldKeyword(field, []byte("token"), boost, 0)
+				var ctx query.QueryContext
+				searcher := query.New(&s)
+				searcher.FilterDocuments(&ctx, []*query.SimpleQuery{q})
+				searcher.BM25Score(&ctx, []*query.SimpleQuery{q})
+
+				assertions.Equal(int(withToken), ctx.Scoring.Len())
+				idf := float64(query.InverseDocumentFrequency(uint64(withField), uint64(withToken)))
+				for _, score := range ctx.Scoring.Scores {
+					doc := expect[score.Index]
+					want := idf * boost * (query.DefaultSaturation + 1) * doc.Frequency /
+						(doc.Frequency + query.DefaultSaturation*(1-query.DefaultLengthPenalty+query.DefaultLengthPenalty*doc.Length*withField/totalLength))
+					if !assertions.InEpsilon(want, score.Value, tolerance, "document %d", score.Index) {
+						return
+					}
+				}
+			})
+		}
+	}
+}
 
 // Fields were visited in map order, which Go changes from one loop to the next,
 // and float32 addition depends on order: the same query gave scores that
@@ -560,4 +628,85 @@ func TestFuzzyLongKeywordDoesNotPanic(t *testing.T) {
 			}
 		}, name)
 	}
+}
+
+// The hot loop reads past the end of a table if the posting list has documents that
+// the frequencies or the lengths do not, or if it is out of order. In a damaged
+// file it panicked. Now every document is found, and the first ones ranked.
+func TestBM25WithDamagedTables(t *testing.T) {
+	const field = uint64(0x77)
+	const docCount = 203 // groups of 64, one of 8, and 3 more
+	var docs []*storage.Document
+	for i := range docCount {
+		docs = append(docs, testsuite.MakeDoc(fmt.Sprintf("%03d", i), testsuite.MakeField(field, 1, testsuite.MakeToken("token", 1))))
+	}
+	bm25Score := func(s *storage.Storage) (ctx query.QueryContext) {
+		q := &query.SimpleQuery{}
+		q.Musts.FieldKeyword(field, []byte("token"), 1, 0)
+		searcher := query.New(s)
+		searcher.FilterDocuments(&ctx, []*query.SimpleQuery{q})
+		searcher.BM25Score(&ctx, []*query.SimpleQuery{q})
+		return ctx
+	}
+
+	for _, missing := range []int{2, 11, 75, docCount} {
+		withoutLengths := func(f *storage.Field) {
+			// One more than documents: with less than frequencies the token weighs nothing
+			f.DocumentLengths = append(slices.Clone(f.DocumentLengths[:docCount-missing]), make([]storage.DocumentLengthEntry, missing+1)...)
+		}
+		for name, damage := range map[string]func(f *storage.Field){
+			"frequencies": func(f *storage.Field) { f.Tokens[0].FrequencyCount -= uint64(missing) },
+			"lengths":     withoutLengths,
+			"frequencies, sparse lengths": func(f *storage.Field) {
+				f.Tokens[0].FrequencyCount -= uint64(missing)
+				f.DocumentLengths = append(slices.Clone(f.DocumentLengths), storage.DocumentLengthEntry{Index: docCount})
+			},
+			"lengths, sparse frequencies": func(f *storage.Field) {
+				f.Tokens[0].FrequencyCount--
+				withoutLengths(f)
+			},
+		} {
+			t.Run(fmt.Sprintf("%d %s", missing, name), func(t *testing.T) {
+				assertions := assert.New(t)
+
+				var s storage.Storage
+				if !assertions.NoError(s.BuildFrom(docs...)) {
+					return
+				}
+				loaded := testsuite.RoundTrip(t, &s)
+				f := loaded.Fields.Map[field]
+				f.Tokens = slices.Clone(f.Tokens) // the file is read only
+				damage(f)
+
+				assertions.NotPanics(func() {
+					ctx := bm25Score(loaded)
+					assertions.Len(ctx.Scoring.Scores, docCount)
+					if missing < docCount {
+						for _, score := range ctx.Scoring.Scores[:8] {
+							assertions.Positive(score.Value, "document %d", score.Index)
+						}
+					}
+				})
+
+				// The same in a storage that was never in a file is a bug, and shows
+				damage(s.Fields.Map[field])
+				assertions.Panics(func() { bm25Score(&s) })
+			})
+		}
+	}
+
+	t.Run("posting list out of order", func(t *testing.T) {
+		assertions := assert.New(t)
+
+		var s storage.Storage
+		if !assertions.NoError(s.BuildFrom(docs...)) {
+			return
+		}
+		loaded := testsuite.RoundTrip(t, &s)
+		// An array with the documents 250 and 5: the last one is taken for the largest
+		loaded.PostingLists.Reference = []byte{0x3a, 0x30, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 16, 0, 0, 0, 250, 0, 5, 0}
+		loaded.PostingLists.Headers = []storage.PostingListHeader{{Length: 20}}
+
+		assertions.NotPanics(func() { bm25Score(loaded) })
+	})
 }

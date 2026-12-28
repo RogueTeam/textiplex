@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Package dorks - textiplex</title>
+<meta name="description" content="Reference of the parser of query strings and of how they are compiled." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="dorks, package">Package dorks</h1>
+<p class="lead"><code>import "github.com/RogueTeam/textiplex/v2/dorks"</code>. It reads a <a href="../searching/query-language.html">query string</a> and turns it into the structures of <a href="query.html"><code>query</code></a>. <code>Reader.QueryString</code> does both.</p>
+
+<h2 id="parse">Parse and compile</h2>
+<pre data-example="dorks.Parse">func Parse(r io.Reader) (q *Query, err error)</pre>
+<p>The error says where in the string the problem is.</p>
+<pre data-example="dorks.Query.Compile">// The all field permits dorks to focus search on a specific field when keywords are
+// received without field
+func (q *Query) Compile(allField uint64, defTokenizer tokenizer.Tokenizer, fieldsTokenizer map[uint64]tokenizer.Tokenizer) (qs []*query.SimpleQuery)</pre>
+<p>Cuts every value with the tokenizer of its field. <code>allField</code> is the hash of the field for the words that have none, or <code>AllFieldNone</code> for all of them. The arguments are the fields of a <a href="textiplex.html#reader"><code>Reader</code></a>.</p>
+<pre data-lang="go">parsed, err := dorks.Parse(strings.NewReader(text))
+if err != nil {
+	return err
+}
+queries := parsed.Compile(dorks.AllFieldNone, en.Tokenizer, tokenizers)</pre>
+<pre data-example="dorks.AllFieldNone">const AllFieldNone = 0</pre>
+
+<h2 id="tree">What was parsed</h2>
+<p>You can read or change it before compiling, for example to find out which fields someone used. The tags are the <a href="grammar.html">grammar</a>.</p>
+<pre data-example="dorks.Query">type Query struct {
+	Dorks  []*Dork      `parser:"@@*"`
+	Joined []*JoinQuery `parser:"@@*"`
+}</pre>
+<pre data-example="dorks.JoinQuery">type JoinQuery struct {
+	OrQuery     []*Dork `parser:"('||' @@+)"`
+	AndQuery    []*Dork `parser:"| ('&amp;&amp;' @@+)"`
+	AndNotQuery []*Dork `parser:"| ('&amp;!' @@+)"`
+}</pre>
+<pre data-example="dorks.Dork">type Dork struct {
+	Operator Operator       `parser:"@( '+' | '-')?" json:"operator,omitzero"`
+	Keyword  UnquotedString `parser:"@(Time | Float | Int | Phrase | Keyword | Phrase)" json:"keyword,omitzero"`
+	Match    *Match         `parser:"@@?" json:"match,omitzero"`
+	Boost    *float32       `parser:"(';' @(Float | Int))?" json:"boost,omitzero"`
+	Fuzzy    *int           `parser:"('~' @Int)?" json:"fuzzy,omitzero"`
+}</pre>
+<pre data-example="dorks.Operator">type Operator uint8</pre>
+<pre data-example="dorks.OperatorNone">const (
+	OperatorNone Operator = iota
+	OperatorMust
+	OperatorMustNot
+)</pre>
+<pre data-example="dorks.Match">type Match struct {
+	Operator MatchOperator  `parser:"':' @MatchOperator?" json:"operator,omitzero"`
+	Value    UnquotedString `parser:"@(Time | Float | Int | Keyword | Phrase)" json:"date,omitzero"`
+}</pre>
+<pre data-example="dorks.MatchOperator">type MatchOperator uint8</pre>
+<pre data-example="dorks.MatchOperatorNone">const (
+	MatchOperatorNone MatchOperator = iota
+	MatchOperatorGreaterEqual
+	MatchOperatorLessEqual
+	MatchOperatorGreater
+	MatchOperatorLess
+)</pre>
+<pre data-example="dorks.UnquotedString">type UnquotedString string</pre>
+<p>The methods <code>Capture</code> of these types are for the parser.</p>
+
+<h2 id="tokenizers">Tokenizers</h2>
+<pre data-example="dorks.PickTokenizer">func PickTokenizer(defTokenizer tokenizer.Tokenizer, fieldsTokenizer map[uint64]tokenizer.Tokenizer, fieldHash uint64) (toknizer tokenizer.Tokenizer)</pre>
+<p>The tokenizer of a field: its own one, the default one, or <code>keyword.Tokenizer</code> if there is none.</p>
+<pre data-example="dorks.TokenizeOrPushValue">func TokenizeOrPushValue(tok tokenizer.Tokenizer, value []byte) (seq iter.Seq[*tokenizer.Token])</pre>
+</main>
+</body>
+</html>

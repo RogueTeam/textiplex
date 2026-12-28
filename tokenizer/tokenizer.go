@@ -11,6 +11,9 @@ import (
 type Token struct {
 	Value  []byte
 	IsStem bool
+	// Byte offset in the input of the word the token comes from. A tokenizer
+	// that yields its whole input as one token can leave it at zero.
+	Offset uint32
 }
 
 type Tokenizer func(in []byte) (seq iter.Seq[*Token])
@@ -58,6 +61,7 @@ func TokenizeWithStemmer(in []byte, stem Stemmer) iter.Seq[*Token] {
 			}
 			end := wordEnd(in, i)
 			tok.Value, tok.IsStem = stem(in[i:end])
+			tok.Offset = uint32(i)
 			if !yield(tok) {
 				return
 			}

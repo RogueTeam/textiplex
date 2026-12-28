@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Package textiplex - textiplex</title>
+<meta name="description" content="Reference of Writer and Reader, the two types an application uses the most." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="textiplex, package">Package textiplex</h1>
+<p class="lead"><code>import "github.com/RogueTeam/textiplex/v2"</code>. It has a <code>Writer</code>, which writes indexes, and a <code>Reader</code>, which searches them.</p>
+
+<h2 id="writer" data-index="Writer, reference">Writer</h2>
+<pre data-example="textiplex.Writer">// Writer abstract the entire logic needed to write
+// a multi-segment index to then merge into a single unit segment
+//
+// Only one process may write to a Directory at a time, and Merge must not run
+// while Batch calls are in flight.
+type Writer struct {
+	// Maximum number of concurrent workers for merge
+	// Zero or negative means DefaultMaxWorkers.
+	MaxWorkers         int
+	TemporaryDirectory string
+	Directory          string
+	// When set, Merge runs storage.Verify on both inputs of every merge before
+	// merging them, so a damaged segment is reported instead of being merged
+	// (and its damage carried into a fresh, valid-looking checksum) and then
+	// deleted. Costs one extra full read of every input.
+	VerifySegments bool
+	// Last segment number used. Segment names continue after the highest
+	// existing segment in Directory, so a new Writer never reuses a name.
+	SegmentCounter atomic.Int64
+
+	counterOnce sync.Once
+	counterErr  error
+}</pre>
+<p><a href="../indexing/writer.html">Writing and merging</a> explains how to use it.</p>
+<pre data-example="textiplex.Writer.Batch">// Thread safe handler for indexing data into textiplex
+func (w *Writer) Batch(batch *fields.Batch) (err error)</pre>
+<p>Writes a batch as a new segment. It can be called by several goroutines. If it returns an error, there is no segment.</p>
+<pre data-example="textiplex.Writer.Merge">// Should be called after all insertions happened
+// Or when no insertions are happening in the background
+//
+// Merge first finishes any merge interrupted by a crash, then merges segments
+// pairwise until at most one remains. Each merge writes a "&lt;output&gt;.parents"
+// record, commits its output durably, then deletes its inputs and the record,
+// so a crash at any point loses no documents and duplicates none.
+func (w *Writer) Merge() (err error)</pre>
+<pre data-example="textiplex.DefaultMaxWorkers">var DefaultMaxWorkers = runtime.NumCPU()</pre>
+<pre data-example="textiplex.SegmentExtension">const (
+	// Segment files in Writer.Directory. Every other file is ignored.
+	SegmentExtension = ".seg"
+	// A merge in progress records its inputs in "&lt;output&gt;.seg.parents" so an
+	// interrupted merge can be finished on the next Merge.
+	parentsExtension = ".parents"
+	// Attempts at finding a free segment name before giving up.
+	maxNameAttempts = 1024
+)</pre>
+
+<h2 id="reader" data-index="Reader, reference">Reader</h2>
+<pre data-example="textiplex.Reader">// Default reader to fullfill most of the search requirements
+// If you need custom options for searcher or tune the storage your own way.
+// Copy the code and hack your way in :)
+type Reader struct {
+	AllField uint64
+	// Is caller responsability to populate this field
+	// Default tokenizer used by the search engine when no field matches
+	DefaultTokenizer tokenizer.Tokenizer
+	// Is caller responsability to populate this field
+	// Default tokenizer used by the search engine when fields matches
+	FieldTokenizers map[uint64]tokenizer.Tokenizer
+	// Fuzzy matching of "term~k" query terms, off by default: with zero (or a
+	// negative value) "term~k" matches its exact term only. A positive value is
+	// the largest edit distance a query may use (larger k are capped to it, and
+	// to levenshtein.MaxK). Copied into the Searcher by Reset.
+	LevenshteinMaxK int
+	// Most terms one fuzzy term expands to in each field. Zero means
+	// levenshtein.DefaultM. Copied into the Searcher by Reset.
+	LevenshteinM int
+	// Caller should not populate the storage
+	// Use Reset(dir)
+	Storage storage.Storage
+	// Caller should not populate the storage
+	// Use Reset(dir)
+	Searcher *query.Searcher
+
+	// Guards Storage and Searcher: Close and Reset wait for queries that are
+	// reading the mapped index.
+	mu sync.RWMutex
+	// Incremented by Close and Reset so a lazy query iterator notices the index
+	// it scored against is gone.
+	generation uint64
+}</pre>
+<p><a href="../searching/reader.html">Reader</a> explains how to use it. Set the fields before the first <code>Reset</code>, except <code>AllField</code> and the tokenizers, which can change while nobody searches.</p>
+<pre data-example="textiplex.Reader.Reset">// Reset closes the current index and opens the single segment in dir.
+// Files other than "*.seg" segments are ignored.
+func (r *Reader) Reset(dir string) (err error)</pre>
+<pre data-example="textiplex.Reader.QueryString">// Same syntax from LUCENE and Bluge's query_str. Check dorks package for more details
+// Sort field is 0 (SortFieldBM25) when the sorting should be made by the bm25 engine
+// otherwise, caller should compute xxh3.Hash("FIELD_NAME") in order to sort by a specific field.
+func (r *Reader) QueryString(skip uint, field SortField, reverse bool, qstr string) (docIds iter.Seq[[]byte], err error)</pre>
+<pre data-example="textiplex.Reader.Query">// Query scores q and returns the matching document ids, best first. The
+// sequence is lazy. Each yielded id is a copy the caller may keep. If the
+// reader is closed or reset while the sequence is being consumed, the
+// sequence stops early.
+//
+// Every document that matches q is returned, whatever the sort: sorting does
+// not filter. Documents the ranking gives no score (no value in the sort
+// field, or a BM25 score of 0 such as a Must boosted ";0" alone gives) come
+// after the ranked ones in both directions; reverse inverts the order of the
+// ranked documents only. skip counts from the start of the resulting sequence.
+func (r *Reader) Query(skip uint, field SortField, reverse bool, qs []*query.SimpleQuery) (docIds iter.Seq[[]byte], err error)</pre>
+<pre data-example="textiplex.Reader.Close">// Close releases the index. It waits for queries that are scoring or copying
+// ids; iterators still being consumed stop early.
+func (r *Reader) Close() (err error)</pre>
+
+<h2 id="sortfield" data-index="SortField, reference">SortField</h2>
+<pre data-example="textiplex.SortField">// Sort field is used as sort parameter
+type SortField uint64</pre>
+<pre data-example="textiplex.SortFieldBM25">const SortFieldBM25 SortField = 0</pre>
+<p>The hash of the name of a field, or <code>SortFieldBM25</code> to sort by relevance. <a href="../searching/sorting.html">Sorting</a>.</p>
+<pre data-lang="go">byYear := textiplex.SortField(xxh3.HashString("year"))</pre>
+</main>
+</body>
+</html>

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Search boxes - textiplex</title>
+<meta name="description" content="Turn what a person types into a query without errors or surprises, combine it with your own filters, and help when nothing is found." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="search box; user input; query injection">Search boxes</h1>
+<p class="lead">What people type is not a query. It has parentheses, quotes that do not close and dashes that mean nothing. Put it between quotes, and it is always valid.</p>
+
+<h2 id="quote" data-index="SearchBox; sanitizing queries">Quote it</h2>
+<pre data-example="func:SearchBox">// SearchBox makes a query of whatever a person types. Between quotes nothing is
+// an operator, so the only characters to take care of are the ones that mean
+// something inside of them.
+func SearchBox(typed string, requireAll bool) (query string) {
+	quoted := `"` + strings.NewReplacer(`\`, ` `, `"`, ` `).Replace(typed) + `"`
+	if requireAll {
+		return "+" + quoted
+	}
+	return quoted
+}</pre>
+<p>Inside of quotes nothing is an operator, so this accepts anything:</p>
+<pre data-example="searchBox">reader := openLibrary()
+defer reader.Close()
+
+for _, typed := range []string{`new york`, `(new york`, `C:\york "new"`, `-old: 50% off!`} {
+	show(reader, SearchBox(typed, true))
+}</pre>
+<pre data-output="searchBox">+"new york": harbor york letters
++"(new york": harbor york letters
++"C: york  new ":
++"-old: 50% off!":</pre>
+<p>As it is a quoted value, it is also a <a href="phrases.html">phrase</a>: with positions, the books with the words together come first.</p>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"strings"
+)</pre>
+</details>
+
+<h2 id="all">All the words, or any of them</h2>
+<ul>
+<li><strong>All the words</strong>, with a <code>+</code> before the quotes: what people expect from a list of products or messages. More words, fewer results.</li>
+<li><strong>Any of them</strong>, without it: better for long texts and for questions, where one word that is missing should not hide a good answer. The documents with more words come first anyway.</li>
+</ul>
+<p>If the first one finds nothing, try the second one before giving up.</p>
+
+<h2 id="filters">Add your own conditions</h2>
+<p>Write them outside of the quotes, with a <a href="ranges.html#filters">weight of zero</a> so that they do not change the order:</p>
+<pre data-lang="go">query := `+state:published;0 ` + SearchBox(typed, true)</pre>
+<aside class="careful">
+<strong>Never paste what someone typed without quoting it</strong>
+<p>With <code>"+state:published;0 " + typed</code>, whoever types <code>|| state:draft</code> sees the drafts. It is the same mistake as with SQL. For a condition that protects something, do not trust strings at all: <a href="queries-in-code.html#clauses">build it in code</a>, where text cannot become an operator.</p>
+</aside>
+
+<h2 id="operators">Let people use the operators</h2>
+<p>For people who search all day, the <a href="query-language.html">query language</a> is an advantage. Try what they typed as it is, and quote it if it does not parse:</p>
+<pre data-lang="go">ids, err := reader.QueryString(skip, sort, false, typed)
+if err != nil {
+	ids, err = reader.QueryString(skip, sort, false, SearchBox(typed, true))
+}</pre>
+<p>Do not do it if there are conditions that they must not avoid.</p>
+
+<h2 id="limits" data-index="long queries">Limits</h2>
+<p>Cut what you receive to a reasonable length, like 200 characters. Every word is one more list to read, and a query of a megabyte is somebody testing your patience. Also decide the last page you show: a search with a <code>skip</code> of a million costs the same as any other, but nobody reads that far.</p>
+
+<h2 id="nothing">When nothing is found</h2>
+<p>In this order:</p>
+<ol>
+<li>Search again with any of the words, instead of all.</li>
+<li>Search again <a href="fuzzy.html">with a typo</a>: put <code>~1</code> after the closing quote. It applies to every word.</li>
+<li>Say it, and offer to remove a filter.</li>
+</ol>
+<p>Tell people when you changed what they asked for. <em>No results for "wodden chair". Showing results for similar words.</em></p>
+</main>
+</body>
+</html>

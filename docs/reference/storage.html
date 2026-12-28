@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Package storage - textiplex</title>
+<meta name="description" content="Reference of the package that builds, saves, opens, merges and checks index files." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="storage, package">Package storage</h1>
+<p class="lead"><code>import "github.com/RogueTeam/textiplex/v2/storage"</code>. It is the index: how it is built, the file, and how it is read. Applications use it for the ids of documents, and to look inside of an index.</p>
+<p>Everything that a loaded <code>Storage</code> returns points into the mapped file. <strong>It is read only, and it stops being valid when the storage is closed.</strong></p>
+
+<h2 id="documents">Documents</h2>
+<p>What <code>BuildFrom</code> receives. The constructors of <a href="fields.html"><code>fields</code></a> fill most of it.</p>
+<pre data-example="storage.DocumentId">type DocumentId struct {
+	Value RawValue
+}</pre>
+<pre data-example="storage.RawValueFrom">// RawValueFrom copies b into a RawValue. Only the first MaxRawValueSize bytes
+// fit; Size keeps the original length so a longer value can be detected with
+// Truncated (BuildFrom rejects such document ids, and cuts such tokens).
+func RawValueFrom[T ~string | ~[]byte](b T) (v RawValue)</pre>
+<pre data-lang="go">id := storage.DocumentId{Value: storage.RawValueFrom("product-42")}</pre>
+<pre data-example="storage.RawValue">type RawValue struct {
+	Size uint64
+	Data [MaxRawValueSize]byte
+}</pre>
+<pre data-example="storage.RawValue.Bytes">func (v *RawValue) Bytes() (b []byte)</pre>
+<pre data-example="storage.RawValue.Truncated">// Truncated reports whether the value was longer than MaxRawValueSize and so
+// lost bytes when it was stored.
+func (v *RawValue) Truncated() bool</pre>
+<pre data-example="storage.RawValue.UnsafeString">func (v *RawValue) UnsafeString() (s string)</pre>
+<p>The same bytes as a string, without copying them.</p>
+<pre data-example="storage.RawValue.Hash">func (v *RawValue) Hash() (hash uint64)</pre>
+<pre data-example="storage.MaxRawValueSize">const MaxRawValueSize = 128</pre>
+<pre data-example="storage.Document">type Document struct {
+	// External document identifier e.g. "CO1.PCCNTR.123456"
+	// Must be unique across the index
+	// Will be inserted sorted into DocumentsIds
+	Id DocumentId
+	// Fields present in this document
+	// Fields absent from this slice are treated as empty for this document
+	Fields []*FieldDefinition
+}</pre>
+<pre data-example="storage.FieldDefinition">type FieldDefinition struct {
+	// xxh3 hash of the field name
+	Hash uint64
+	// Tokens found in this field for this document
+	// Caller must deduplicate — one entry per unique token
+	// Frequency carries the count of occurrences
+	Tokens []*TokenDefinition
+	// Total number of tokens in this field for this document
+	// Used to update avgdl and store as DocumentLengthEntry
+	Length uint32
+	// Where the tokens occur, nil to index the field without positions
+	Positions *FieldPositions
+}</pre>
+<pre data-example="storage.TokenDefinition">type TokenDefinition struct {
+	// Normalized token value e.g. "interventoria" not "Interventoría"
+	// The caller is responsible for normalization before insertion
+	Value []byte
+	// How many times this token appears in this field of this document
+	Frequency uint32
+}</pre>
+<pre data-example="storage.FieldPositions">// FieldPositions tells where the tokens of one field of one document occur.
+// Both slices hold one entry per occurrence, grouped by token in the order of
+// FieldDefinition.Tokens: the first Tokens[0].Frequency entries belong to
+// Tokens[0], the next Tokens[1].Frequency to Tokens[1] and so on, each group in
+// the order of the text. The tokens must be sorted and unique.
+type FieldPositions struct {
+	// Index of the occurrence among the tokens of the field
+	Positions []uint32
+	// Byte offset of the occurrence in the text of the field
+	Offsets []uint32
+}</pre>
+
+<h2 id="storage" data-index="Storage">Storage</h2>
+<pre data-example="storage.Storage">type Storage struct {
+	// Read-only intended field
+	Version uint16
+	// Read-only intended field
+	Size uint64
+	// Reference of the internal buffer of the file
+	// exposed only if the caller needs to hack his way around
+	Buffer []byte
+	// File reference
+	File *os.File
+	// The storage's fields: Fields.Map for lookups by hash, Fields.SortedFields
+	// to visit every field in a fixed order.
+	Fields FieldsTable
+	// Documents mapped only unce to the sub-slices of buffer for quick convertion between
+	// index form and human-readble form
+	DocumentsIds []DocumentId
+	// Posting lists used once the caller knows which fields-tokens to query
+	PostingLists PostingLists
+	// Token frequencies
+	TokenFrequencies TokenFrequencies
+	// Where every token occurs, one block per FrequenciesPerBlock token
+	// frequencies. This and the next two are empty when no field has positions.
+	// Read them with PositionsOf
+	PositionBlocks []PositionBlock
+	// Index of every occurrence among the tokens of its field
+	Positions []uint32
+	// Byte offset of every occurrence in the text of its field. Kept apart from
+	// Positions because scoring a phrase never needs it: its pages stay on disk
+	// until something like highlighting reads them
+	Offsets []uint32
+	// Used to determine if the storage was already initialized or not
+	Initialized bool
+}</pre>
+
+<h3 id="open">Open and close</h3>
+<pre data-example="storage.Storage.Load">// Load maps the file read-only and points every table directly into the
+// mapping. A storage that is already loaded is closed first.
+//
+// Load checks the file's structure: magic number, version, that every table
+// fits in the file, and (since format v2) that the footer is present. It does not
+// read every byte, so it stays fast on large indexes; call Verify for the full
+// checksum and cross-reference check. Errors caused by the file's contents
+// wrap ErrCorrupt (or ErrUnsupportedVersion). On error the storage is left
+// empty.
+func (s *Storage) Load(name string) (err error)</pre>
+<pre data-example="storage.Storage.Verify">// Verify checks the whole storage and returns an error wrapping ErrCorrupt
+// (ErrChecksum for a checksum mismatch) describing the first problem found.
+//
+// For a file loaded since version 2 it first compares the xxh3 checksum of the
+// file with the one in its footer. It then checks every internal reference: doc
+// ids and tokens fit their buffers, tokens are strictly sorted, every token's
+// frequencies and posting list are in range and agree with each other, every
+// document index is below the document count, and the position blocks account
+// for every position, with the ones of a token in a document ascending.
+//
+// Verify reads every byte of the index, so it costs a full pass over the
+// file. Load does not call it. Run it after copying an index from another
+// machine, at startup if you do not trust the disk, or before an operation
+// that destroys the only other copy of the data (Writer.VerifySegments).
+func (s *Storage) Verify() (err error)</pre>
+<pre data-example="storage.Storage.Close">// Close unmaps a loaded storage and closes its file. Every slice the storage
+// handed out (doc ids, tokens, frequencies, posting lists, bitmaps decoded
+// with UnsafeBitmap) points into that mapping and must not be used afterwards;
+// Close clears the storage so it cannot be used by mistake. On a storage that
+// was built in memory and never loaded, Close does nothing.
+func (s *Storage) Close() (err error)</pre>
+<pre data-example="storage.Storage.Reset">func (s *Storage) Reset() (err error)</pre>
+<p><code>Close</code> and an empty storage, to use it again.</p>
+
+<h3 id="build">Build and save</h3>
+<pre data-example="storage.Storage.BuildFrom">// BuildFrom builds the storage in memory from a set of documents. Documents
+// keep the order they are passed in; a document's position is its internal
+// index.
+//
+// It returns ErrValueTooLong if a document id is longer than MaxRawValueSize
+// bytes (cut short, two of them could become the same one), and
+// ErrTooManyDocuments past the uint32 document limit. If building fails the
+// storage is left unchanged. A token that long is cut to its first
+// MaxRawValueSize bytes, which are the only thing that finds it.
+//
+// If the storage was loaded from a file it is closed only once the new
+// storage is built, so docs may safely point into the old mapping (for
+// example tokens taken from it to rebuild an index).
+//
+// The same token listed twice in one field of one document has its
+// frequencies summed, and the same field listed twice in one document has its
+// lengths summed, so the index stays consistent even if the caller does not
+// deduplicate.
+//
+// Fields with positions are stricter, because a token finds its positions by
+// its place among the tokens: they must be sorted and unique and their
+// frequencies must add up to the number of positions, or BuildFrom returns
+// ErrInvalidPositions. One of them listed twice in a document keeps no positions
+// there, as they would refer to two different texts.
+func (s *Storage) BuildFrom(docs ...*Document) (err error)</pre>
+<pre data-example="storage.Storage.SaveTo">// SaveTo writes the storage to name. The file is written under a temporary
+// name in the same directory, synced, and only then renamed over name, so a
+// failure or crash at any point leaves an existing file at name untouched, and
+// processes that have the old file loaded keep reading the old contents.
+func (s *Storage) SaveTo(name string) (err error)</pre>
+<pre data-example="storage.Storage.SaveToNew">// SaveToNew is SaveTo but never replaces an existing file: if name exists it
+// returns an error matching os.ErrExist and writes nothing.
+func (s *Storage) SaveToNew(name string) (err error)</pre>
+<pre data-example="storage.Storage.ColdInitialize">func (s *Storage) ColdInitialize()</pre>
+<p>Makes an empty storage that can be saved. <code>BuildFrom</code> calls it.</p>
+<pre data-example="storage.MaxDocuments">// Largest number of documents a storage can hold: internal document indexes
+// are uint32.
+const MaxDocuments = 1&lt;&lt;32 - 1</pre>
+
+<h3 id="look">Look inside</h3>
+<pre data-example="storage.Storage.FrequenciesOf">// FrequenciesOf returns the token's per-document frequencies, or nil if the
+// token's range lies outside the storage (a damaged file).
+func (s *Storage) FrequenciesOf(token *Token) (freqs TokenFrequencies)</pre>
+<pre data-example="storage.Storage.PositionsOf">// PositionsOf returns where token occurs in the document of its i-th frequency,
+// FrequenciesOf(token)[i]: the index of every occurrence among the tokens of
+// the field, ascending, and its byte offset in the text of the field. Both are
+// nil if the document was indexed without positions, or if they lie outside the
+// storage (a damaged file).
+func (s *Storage) PositionsOf(token *Token, i int) (positions, offsets []uint32)</pre>
+<p>There are examples in <a href="../indexing/positions.html#read">Positions</a> and in <a href="../searching/queries-in-code.html#direct">Queries in code</a>.</p>
+
+<h2 id="fields" data-index="terms, reading them">Fields and terms</h2>
+<pre data-example="storage.FieldsTable">// FieldsTable holds a storage's fields: by hash in Map, and in ascending hash
+// order in SortedFields, for code that visits every field. The order is fixed,
+// so BM25 adds a document's per-field scores in the same order on every query
+// (float addition is not associative). It is computed once, when the storage is
+// built or loaded, so reading it costs nothing per query. The zero value is an
+// empty table.
+//
+// Map is exported for lookups and ranging only: add fields with Set, which
+// keeps both views in step. Set is for building a table; a built table is
+// read-only and safe for concurrent readers.
+type FieldsTable struct {
+	Map          map[uint64]*Field
+	sortedHashes []uint64
+}</pre>
+<pre data-example="storage.FieldsTable.Set">// Set adds field under hash, or replaces the field already there.
+func (t *FieldsTable) Set(hash uint64, field *Field)</pre>
+<pre data-example="storage.FieldsTable.SortedFields">// SortedFields returns every field in ascending hash order. The slice belongs
+// to the table: do not modify it.
+func (t *FieldsTable) SortedFields() []uint64</pre>
+<pre data-example="storage.Field">type Field struct {
+	// Used for BM25 calculation
+	AvgDocumentLength float32
+	// Computed on load time
+	TotalDocumentsLength uint64
+	// Tokens present on the file
+	// This field is stored in memory but most of its references
+	// are direct mmap zero-copied arrays
+	Tokens Tokens
+	// Sum of all token frequencies count
+	TotalTokenFrequenciesCount uint64
+	// DocumentLength entries
+	// Keys are indexes of the documents
+	DocumentLengths DocumentsLengths
+}</pre>
+<pre data-example="storage.Token">type Token struct {
+	// Document frequency of the token in all documents
+	FrequencyCount uint64
+	// Posting list of the documents for this token
+	PostingListIndex uint64
+	// Token frequencies per document
+	FrequenciesIndex uint64
+	// Actual content of the token
+	Value RawValue
+}</pre>
+<p>A term of a field. <code>FrequencyCount</code> is how many documents have it.</p>
+<pre data-example="storage.Tokens">type Tokens []Token</pre>
+<p>The terms of a field, sorted by their bytes.</p>
+<pre data-example="storage.Tokens.GetString">func (s *Tokens) GetString(ss string) (token *Token, found bool)</pre>
+<pre data-example="storage.Tokens.GetBytes">func (s *Tokens) GetBytes(b []byte) (token *Token, found bool)</pre>
+<pre data-example="storage.Tokens.GetBytesOrNear">func (s *Tokens) GetBytesOrNear(b []byte) (token *Token, found bool)</pre>
+<p>Like <code>GetBytes</code>, and if the term is not there, the first one after it.</p>
+<pre data-example="storage.Tokens.IterBytes">// IterBytes yields, in ascending order, every token t with lo &lt;= t &lt;= hi. A nil
+// bound is open. Both bounds are inclusive; a caller that needs an exclusive
+// bound skips the token equal to it, which can only be the first (lo) or the
+// last (hi) one yielded.
+func (s *Tokens) IterBytes(lo, hi []byte) (seq iter.Seq[*Token])</pre>
+<pre data-example="storage.Tokens.BinarySearchString">func (s *Tokens) BinarySearchString(ss string) (i int, found bool)</pre>
+<pre data-example="storage.Tokens.BinarySearchBytes">func (s *Tokens) BinarySearchBytes(b []byte) (i int, found bool)</pre>
+<p>The place of a term, or where it would be.</p>
+<pre data-example="storage.CompareTokens">func CompareTokens(a, b Token) (cmp int)</pre>
+<pre data-example="storage.TokenFrequencies">type TokenFrequencies []TokenFrequencyEntry</pre>
+<p>The documents of a term, with how many times each one has it, by their place in the index.</p>
+<pre data-example="storage.TokenFrequencies.BinarySearch">func (s TokenFrequencies) BinarySearch(docIdx uint32) (i int, found bool)</pre>
+<pre data-example="storage.TokenFrequencyEntry">type TokenFrequencyEntry struct {
+	// The index of the document
+	// Mapping this to a human readable key consist in
+	// indexing the document id on the document id table
+	DocumentIndex uint32
+	// Token frequency on this document
+	// this value is used by BM25
+	Frequency uint32
+}</pre>
+<pre data-example="storage.DocumentsLengths">type DocumentsLengths []DocumentLengthEntry</pre>
+<p>How many terms each document has in the field.</p>
+<pre data-example="storage.DocumentsLengths.BinarySearch">func (s DocumentsLengths) BinarySearch(docIdx uint32) (i int, found bool)</pre>
+<pre data-example="storage.DocumentLengthEntry">// This is per field
+// Meaning the length only references what the field is actually storing for that particular document
+// Writer must ensure they are sorted based on index
+type DocumentLengthEntry struct {
+	// Index of the document referenced
+	Index uint32
+	// Actual length of the document in number of tokens
+	Length uint32
+}</pre>
+
+<h2 id="posting-lists" data-index="PostingLists; roaring bitmaps">Posting lists</h2>
+<p>The documents of each term again, as <a href="https://roaringbitmap.org">roaring bitmaps</a>, which are fast to combine. <code>Token.PostingListIndex</code> says which one is of each term.</p>
+<pre data-example="storage.PostingLists">type PostingLists struct {
+	Reference []byte
+	Headers   []PostingListHeader
+	Entries   []PostingList
+	// Number of documents in the storage. Posting lists read from a file are
+	// rejected by Bitmap if they reference a document at or past it.
+	DocumentCount uint64
+}</pre>
+<pre data-example="storage.PostingLists.Bitmap">// Bitmap clears dst and decodes posting list idx into it without copying (see
+// PostingList.UnsafeBitmap for the aliasing rules). A missing or undecodable
+// posting list, or one read from a file that references a document past
+// DocumentCount, leaves dst empty and returns an error wrapping ErrCorrupt.
+func (p *PostingLists) Bitmap(idx int64, dst *roaring.Bitmap) (err error)</pre>
+<pre data-example="storage.PostingLists.Get">// Get returns the posting list at idx. An index or a header that points
+// outside the storage yields an empty posting list instead of panicking, so a
+// damaged file degrades query results rather than crashing the process.
+// Prefer Bitmap, which also rejects posting lists that reference documents
+// the storage does not have, and does not allocate.
+func (p *PostingLists) Get(idx int64) (pl *PostingList)</pre>
+<pre data-example="storage.PostingLists.GetChecked">// GetChecked returns the posting list at idx, or an error wrapping ErrCorrupt
+// if idx or its header points outside the storage.
+func (p *PostingLists) GetChecked(idx int64) (pl *PostingList, err error)</pre>
+<pre data-example="storage.PostingLists.Len">func (p *PostingLists) Len() (n int)</pre>
+<pre data-example="storage.PostingLists.DataSize">func (p *PostingLists) DataSize() (n int)</pre>
+<pre data-example="storage.PostingLists.WriteToFile">func (p *PostingLists) WriteToFile(f *os.File, dst *bufio.Writer) (n int64, err error)</pre>
+<pre data-example="storage.PostingList">type PostingList struct {
+	Data []byte
+}</pre>
+<pre data-example="storage.PostingList.UnsafeBitmap">// UnsafeBitmap clears dst and decodes the posting list into it without
+// copying: dst aliases Data, so it must not outlive the Storage and must not be
+// mutated in place (Clone it first). A posting list that fails to decode
+// leaves dst empty and returns an error wrapping ErrCorrupt.
+func (l *PostingList) UnsafeBitmap(dst *roaring.Bitmap) (err error)</pre>
+
+<h2 id="merge" data-index="Merger">Merge</h2>
+<p><code>Writer.Merge</code> uses it for each pair of segments. By itself, it merges two storages into a file.</p>
+<pre data-example="storage.Merger">// Handles merges between storages
+type Merger struct {
+	// Directory for scratch files used during a merge. The output itself is
+	// always written next to its final name.
+	TempDir string
+	// Never replace an existing file at the output name: Merge fails with an
+	// error matching os.ErrExist instead.
+	NoReplace bool
+}</pre>
+<pre data-example="storage.Merger.Merge">// Merge merges storages A and B into the file name; B's documents follow A's.
+// Document ids should not collide in both storage
+// otherwise undefined behavior will ocurr
+//
+// If only one of them has positions its documents keep them, and the documents
+// of the other one simply have none.
+//
+// The output is written under a temporary name next to name and only renamed
+// into place once it is complete and synced, so name never holds a partial
+// file and a failure leaves any existing file at name untouched. Damaged
+// inputs make Merge return an error wrapping ErrCorrupt rather than panic or
+// silently drop postings.
+func (m *Merger) Merge(name string, a, b *Storage) (err error)</pre>
+<pre data-example="storage.Merger.CreateTemp">func (m *Merger) CreateTemp(pattern string) (file *os.File, err error)</pre>
+<pre data-example="storage.CloseAndRemove">func CloseAndRemove(file *os.File)</pre>
+<pre data-example="storage.MergeContext">type MergeContext struct {
+	StorageA                             *Storage
+	StorageB                             *Storage
+	DstFile                              *os.File
+	DstW                                 *bufio.Writer
+	PostingListCursor, FrequenciesCursor uint64
+	// Cached token frequencies
+	PostingListCount                              uint64
+	PendingPostingLists                           []PendingPostingList
+	Buffer                                        [8]byte
+	CachedBitmapChunk                             [OffsetBitmapCachedSize]uint32
+	DocumentOffset                                uint32
+	ReusableBitmap, BitmapForPostingListRetrieval roaring.Bitmap
+	// Iteration order
+	FieldsOrder FieldsOrder
+	// Positions tables of the output, nil when neither storage has positions
+	PositionBlocksW, PositionsW, OffsetsW *bufio.Writer
+	// Block of the next token frequency, written once it is full
+	PositionBlock PositionBlock
+	// Token frequencies and positions written so far
+	FrequenciesCount, PositionsCount uint64
+}</pre>
+<pre data-example="storage.FieldsOrder">type FieldsOrder struct {
+	A, B, Collision []uint64
+}</pre>
+<pre data-example="storage.FieldsOrder.Count">func (o *FieldsOrder) Count() (count uint64)</pre>
+<pre data-example="storage.PendingPostingList">type PendingPostingList struct {
+	IndexA int64
+	IndexB int64
+}</pre>
+<pre data-example="storage.CountTokensBetweenCollisionFields">func CountTokensBetweenCollisionFields(fieldA, fieldB *Field) (count uint64)</pre>
+<pre data-example="storage.DefaultBufferedWriterSize">const DefaultBufferedWriterSize = 4 &lt;&lt; 20</pre>
+<pre data-example="storage.OffsetBitmapCachedSize">const OffsetBitmapCachedSize = 16</pre>
+<pre data-example="storage.PendingPostingListSize">const PendingPostingListSize = unsafe.Sizeof(PendingPostingList{})</pre>
+
+<h2 id="file" data-index="Header; Footer; PositionBlock">The file</h2>
+<p>The structures of the file, as they are on disk. <a href="file-format.html">File format</a> puts them in their place.</p>
+<pre data-example="storage.VersionV1">const (
+	// Original format: no footer, no checksum.
+	VersionV1 uint16 = iota
+	// Adds a Footer with an xxh3 checksum of every byte before it.
+	VersionV2
+	// Adds where every token occurs: the number of positions (8B) after the
+	// Header, and the position blocks, positions and offsets tables after the
+	// token frequencies.
+	VersionV3
+)</pre>
+<pre data-example="storage.CurrentVersion">// Newest version SaveTo and Merge write. They only write it for a storage with
+// positions: without any, the file is still a VersionV2 one, which older
+// releases read. Load accepts every version up to this one.
+const CurrentVersion = VersionV3</pre>
+<pre data-example="storage.MagicNumber">const MagicNumber uint64 = 0x7E7127E9</pre>
+<pre data-example="storage.FooterMagic">// Marks the end of a complete file since VersionV2. A file without it was
+// truncated or never finished writing.
+const FooterMagic uint64 = 0x7E7127E9F007E2</pre>
+<pre data-example="storage.Header">type Header struct {
+	Magic   uint64
+	Version uint16
+	_/*Padding*/ [6]byte
+	TotalDocuments uint32
+	_/*Padding*/ [4]byte
+	FieldCount                uint64
+	TotalPostingLists         uint64
+	TotalPostingListsDataSize uint64
+	TotalTokenFrequencies     uint64
+}</pre>
+<pre data-example="storage.FieldHeader">type FieldHeader struct {
+	// xxh3 hashed representation of the field string
+	Hash uint64
+	// Avgdl used in the BM25 formula
+	// Precomputed so the reader can go directly to queries
+	AvgDocumentLength float32
+	_/*Padding */ [4]byte
+	// Storage total document lengths
+	TotalDocumentsLength uint64
+	// Number of total tokens the field has
+	// This number is also the number of posting lists
+	TokenCount uint64
+	// Sum of all token frequencies count
+	TotalTokenFrequencies uint64
+	// Number of document lengths included
+	DocumentLengthCount uint64
+}</pre>
+<pre data-example="storage.PostingListHeader">type PostingListHeader struct {
+	Offset uint64
+	Length uint64
+}</pre>
+<pre data-example="storage.PositionBlock">// PositionBlock locates the positions of FrequenciesPerBlock consecutive token
+// frequencies. A token frequency has exactly Frequency positions, stored right
+// after the ones of the token frequency before it, so where they start is Start
+// plus the frequencies before it in the block: at most 63 additions over
+// neighbouring entries, instead of 8 bytes on disk for every one of them.
+type PositionBlock struct {
+	// Positions stored before the block
+	Start uint64
+	// Bit i is set if the i-th token frequency of the block has positions
+	Mask uint64
+}</pre>
+<pre data-example="storage.FrequenciesPerBlock">// Token frequencies located by one PositionBlock
+const FrequenciesPerBlock = 64</pre>
+<pre data-example="storage.Footer">// Footer is the last FooterSize bytes of a file since VersionV2.
+type Footer struct {
+	// xxh3 of every byte of the file before the footer
+	Checksum uint64
+	Magic    uint64
+}</pre>
+<p>The sizes are constants: <code>HeaderSize</code>, <code>FieldHeaderSize</code>, <code>TokenSize</code>, <code>DocumentIdSize</code>, <code>TokenFrequencyEntrySize</code>, <code>DocumentLengthEntrySize</code>, <code>PostingListHeaderSize</code>, <code>PositionBlockSize</code> and <code>FooterSize</code>.</p>
+<pre data-example="storage.MaxPostingListHeaders">const MaxPostingListHeaders = 5_000_000</pre>
+<pre data-example="storage.MaxPostingListHeadersBatch">func MaxPostingListHeadersBatch(l int) (n int)</pre>
+<p>How many headers of posting lists are written at once.</p>
+
+<h2 id="disk">Files on disk</h2>
+<pre data-example="storage.SyncDir">// SyncDir makes creates, renames and removals in dir durable.
+func SyncDir(dir string) error</pre>
+<pre data-example="storage.IsTemporaryFile">// IsTemporaryFile reports whether name (a base name) is a temporary file left
+// by SaveTo or Merge for the final file final (also a base name): one that was
+// never renamed into place because the write failed or the process died.
+func IsTemporaryFile(name, final string) bool</pre>
+
+<h2 id="errors">Errors</h2>
+<pre data-example="storage.ErrCorrupt">var (
+	// The file is not a textiplex index or is damaged. Every Load and Verify
+	// error caused by the file's contents wraps it.
+	ErrCorrupt = errors.New("storage: corrupt index")
+	// The file was written by a newer version of textiplex.
+	ErrUnsupportedVersion = errors.New("storage: unsupported index version")
+	// The file's contents do not match the checksum in its footer.
+	ErrChecksum = fmt.Errorf("%w: checksum mismatch", ErrCorrupt)
+	// A document id is longer than MaxRawValueSize bytes. Tokens are cut instead.
+	ErrValueTooLong = errors.New("storage: value longer than MaxRawValueSize bytes")
+	// The positions of a FieldDefinition do not match its tokens.
+	ErrInvalidPositions = errors.New("storage: positions do not match the tokens of the field")
+	// More documents than a uint32 internal document index can address.
+	ErrTooManyDocuments = errors.New("storage: more than 4294967295 documents")
+)</pre>
+<p><code>ErrUnsupportedVersion</code>, <code>ErrChecksum</code>, <code>ErrValueTooLong</code>, <code>ErrInvalidPositions</code> and <code>ErrTooManyDocuments</code> are in the same block. <a href="errors.html">Errors</a> explains when each one happens.</p>
+</main>
+</body>
+</html>

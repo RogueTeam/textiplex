@@ -3,9 +3,9 @@ package es_test
 import (
 	"testing"
 
-	"github.com/RogueTeam/textiplex/testsuite"
-	"github.com/RogueTeam/textiplex/tokenizer"
-	"github.com/RogueTeam/textiplex/tokenizer/es"
+	"github.com/RogueTeam/textiplex/v2/testsuite"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/es"
 )
 
 func TestSpanishStemming(t *testing.T) {

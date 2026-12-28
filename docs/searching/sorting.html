@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sorting and paging - textiplex</title>
+<meta name="description" content="Sort by a number, a date or a keyword instead of relevance, documents without a value, reverse order and pages of results." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="sorting; SortField; order of the results">Sorting and paging</h1>
+<p class="lead">By default the most relevant results come first. You can sort by any field instead, in both directions, and take the results page by page.</p>
+
+<h2 id="sort">Sort by a field</h2>
+<pre data-lang="go">byYear := textiplex.SortField(xxh3.HashString("year"))
+ids, err := reader.QueryString(0, byYear, false, "genre:novel")</pre>
+<table class="queries" data-sort="year">
+<thead><tr><th>Query, sorted by year</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>genre:novel</code></td><td>The oldest first</td><td class="result">harbor letters runner</td></tr>
+<tr><td><code>genre:novel || genre:guide</code></td><td>All of them in one list</td><td class="result">atlas harbor letters clock york runner</td></tr>
+</tbody>
+</table>
+<table class="queries" data-sort="year" data-reverse="yes">
+<thead><tr><th>The same, reversed</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>genre:novel</code></td><td>The most recent first</td><td class="result">runner letters harbor</td></tr>
+</tbody>
+</table>
+<ul>
+<li>The order is ascending: smaller numbers, older dates, and keywords from A to Z. The third argument reverses it.</li>
+<li>Matching is the same. Sorting never adds or removes a document.</li>
+<li>The words of the query do not count for the order any more, so weights and phrases have no effect.</li>
+<li>Keywords sort by their bytes: capitals go before lower case, and <code>é</code> after <code>z</code>. Index a <a href="../indexing/fields.html#two-ways">copy for sorting</a>, in lower case and without accents.</li>
+<li>With several values in the field, the document takes the place of the smallest one.</li>
+</ul>
+
+<h2 id="without-value" data-index="missing values, when sorting">Documents without a value</h2>
+<p>They are still results, so they come out: after all the others, <strong>in both directions</strong>. <code>atlas</code> and the rest of the library have a value in every field, so sort by one that does not exist to see it:</p>
+<table class="queries" data-sort="publisher">
+<thead><tr><th>Query, sorted by a field nobody has</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>genre:novel</code></td><td>The order of the index</td><td class="result">harbor runner letters</td></tr>
+</tbody>
+</table>
+<p>To leave them out, require a value: <code>+year:&gt;=0</code>.</p>
+
+<h2 id="ties">Ties</h2>
+<p>Documents with the same value keep the order of the index. Inside a batch, it is the one in which you <a href="../indexing/batches.html#rules">inserted</a> them. There is no second field to sort by. If you need one, index a value that combines the two, like a number with the year and the month.</p>
+
+<h2 id="paging" data-index="paging; pagination; skip; offset">Pages</h2>
+<p>The first argument is how many results to skip:</p>
+<pre data-example="paging">const pageSize = 3
+for page := range uint(3) {
+	ids, err := reader.QueryString(page*pageSize, textiplex.SortFieldBM25, false, "the")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Printf("page %d:", page+1)
+	shown := 0
+	for id := range ids {
+		fmt.Printf(" %s", id)
+		if shown++; shown == pageSize {
+			break
+		}
+	}
+	fmt.Println()
+}
+// END</pre>
+<pre data-output="paging">page 1: foxes atlas kitchen
+page 2: harbor runner york
+page 3: letters</pre>
+<ul>
+<li>Pages do not overlap and do not lose documents, as long as the index is the same.</li>
+<li><strong>Every page runs the search again.</strong> All the matches are found and ranked each time, and only the ids of the page are read. The page number 100 costs the same as the first.</li>
+<li>Between two pages someone may <a href="reader.html#reset">change the index</a>. Then a document can appear twice or be missing, as in any other search.</li>
+</ul>
+<p>To show how many results there are, <a href="queries-in-code.html#count">count them</a>.</p>
+
+<h2 id="cost">What it costs</h2>
+<p>Sorting by a field goes through its different values in order, until every match has its place. A field with a few thousand values is fast; one with a different value per document is slower than ranking by relevance. For dates, <a href="../indexing/dates.html#limits">the minute or the day</a> is almost always enough.</p>
+</main>
+</body>
+</html>

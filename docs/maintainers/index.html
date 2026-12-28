@@ -68,6 +68,11 @@
 <td><a href="../analysis/tokenizers.html">Tokenizers</a></td>
 </tr>
 <tr>
+<td>The comparison with other engines</td>
+<td><code>bench/</code></td>
+<td><a href="comparison.html">Comparing with other engines</a></td>
+</tr>
+<tr>
 <td>This documentation</td>
 <td><code>docs/</code></td>
 <td><a href="writing-docs.html">Writing documentation</a></td>
@@ -93,7 +98,7 @@ go vet ./... &amp;&amp; go test -short ./...</pre>
 <h2 id="checklist" data-index="checklist; pull request">Before sending a change</h2>
 <ul>
 <li class="check"><label><input type="checkbox" /> <code>gofmt -l .</code> prints nothing new, and <code>go vet ./...</code> neither.</label></li>
-<li class="check"><label><input type="checkbox" /> <code>go test ./...</code> passes. If you touched <code>storage</code> or <code>query</code>, <a href="testing.html#fuzz">the fuzzer</a> also ran for a while.</label></li>
+<li class="check"><label><input type="checkbox" /> <code>go test ./...</code> passes, and <a href="testing.html#ci">so does everything on GitHub</a>. If you touched <code>storage</code> or <code>query</code>, <a href="testing.html#fuzz">the fuzzer</a> also ran for a while.</label></li>
 <li class="check"><label><input type="checkbox" /> There is a test that fails without your change.</label></li>
 <li class="check"><label><input type="checkbox" /> The allocations of the benchmarks <a href="measuring.html#budgets">did not go up</a>.</label></li>
 <li class="check"><label><input type="checkbox" /> If a loop changed, you <a href="measuring.html#compare">measured before and after</a>, and the message says what got worse too.</label></li>

@@ -610,11 +610,11 @@ func TestCompileFuzzySearch(t *testing.T) {
 			"person-1",
 			testsuite.MakeField(
 				xxh3.HashString("first-name"), 1,
-				testsuite.MakeToken("antonio", 1),
+				testsuite.MakeToken("clara", 1),
 			),
 			testsuite.MakeField(
 				xxh3.HashString("last-name"), 1,
-				testsuite.MakeToken("donis", 1),
+				testsuite.MakeToken("reyes", 1),
 			),
 		),
 		testsuite.MakeDoc(
@@ -625,7 +625,7 @@ func TestCompileFuzzySearch(t *testing.T) {
 			),
 			testsuite.MakeField(
 				xxh3.HashString("last-name"), 1,
-				testsuite.MakeToken("donis", 1),
+				testsuite.MakeToken("reyes", 1),
 			),
 		),
 	)
@@ -635,9 +635,9 @@ func TestCompileFuzzySearch(t *testing.T) {
 		Expect []string
 	}
 	tests := []Test{
-		{Query: "doni~1", Expect: []string{"person-1", "person-2"}},
-		{Query: "antonyo~1", Expect: []string{"person-1"}},
-		{Query: "4nt0nyo~3", Expect: []string{}}, // Should Fail, testsuite is configured to use at max K = 1 (levenshtein.DefaultK)
+		{Query: "reye~1", Expect: []string{"person-1", "person-2"}},
+		{Query: "klara~1", Expect: []string{"person-1"}},
+		{Query: "kl4r4~3", Expect: []string{}}, // Should Fail, testsuite is configured to use at max K = 1 (levenshtein.DefaultK)
 	}
 
 	for _, test := range tests {

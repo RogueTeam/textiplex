@@ -120,7 +120,7 @@
 </tbody>
 </table>
 <p><code>storage</code> is the one to keep simple. For it, a field is a number of 64 bits and a term is some bytes. When something needs a name or a language, it belongs above.</p>
-<p>The rest are small: <code>pool</code> gives memory in pages, <code>pointers</code> sees structures as bytes, <code>fastlog</code> is a logarithm, and <code>constraints</code> has the types of the generic functions. <code>testsuite</code> has what the tests share. <code>claude/reviews</code> has the tests of past reviews, about losing data, crashes and damaged files, and also the fuzzer. <code>bench/</code> has three modules of their own that run the same benchmarks over Bluge and Bleve, so that their dependencies never reach this one.</p>
+<p>The rest are small: <code>pool</code> gives memory in pages, <code>pointers</code> sees structures as bytes, <code>fastlog</code> is a logarithm, and <code>constraints</code> has the types of the generic functions. <code>testsuite</code> has what the tests share. <code>claude/reviews</code> has the tests of past reviews, about losing data, crashes and damaged files, and also the fuzzer. <code>bench/</code> <a href="comparison.html">compares textiplex with Bluge and Bleve</a>, in modules of their own so that their dependencies never reach this one.</p>
 
 <h2 id="write-path" data-index="write path">From documents to the file</h2>
 <ol>

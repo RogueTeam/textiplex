@@ -83,6 +83,7 @@ window.docsNav = [
 		["maintainers/style.html", "Code style"],
 		["maintainers/testing.html", "Testing"],
 		["maintainers/measuring.html", "Measuring"],
+		["maintainers/comparison.html", "Comparing with other engines"],
 		["maintainers/releases.html", "Commits and releases"],
 		["maintainers/writing-docs.html", "Writing documentation"]
 	]},

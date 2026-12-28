@@ -19,7 +19,7 @@
 <p>Change one name. The arguments are the same:</p>
 <pre data-lang="go">size += fields.TextFieldWithPositions(body, tokens, "body", text, en.Tokenizer)</pre>
 <p>Nothing else changes, neither the writer, the reader nor the queries. <a href="../searching/phrases.html">Phrases and proximity</a> explains what queries do with them.</p>
-<p>They are not on by default because they make the index <a href="#cost">2 to 3 times larger</a>. If nobody will search phrases in a field, or highlight it, use <code>TextField</code>.</p>
+<p>They are not on by default because they make the index <a href="#cost">up to 3 times as large</a>. If nobody will search phrases in a field, or highlight it, use <code>TextField</code>.</p>
 
 <h2 id="stored">What is stored</h2>
 <figure>
@@ -138,7 +138,7 @@ for i, frequency := range index.FrequenciesOf(token) {
 </ul>
 
 <h2 id="cost" data-index="positions, cost of">What they cost</h2>
-<p>Every token of the text takes 8 more bytes in the index, plus 0.25 for every different token of each document. How much larger that makes the index depends on how much documents repeat their words:</p>
+<p>Every token of the text takes 8 more bytes in the index, plus 0.25 for every different token of each document. How much larger that makes the index depends on the texts. It is more when documents repeat their words, and less when there are many different ones:</p>
 <table>
 <thead>
 <tr>
@@ -167,10 +167,16 @@ for i, frequency := range index.FrequenciesOf(token) {
 <td>104.4 MB</td>
 <td>2.8 times</td>
 </tr>
+<tr>
+<td>100,000 articles of Wikipedia, no stop words</td>
+<td>255.7 MB</td>
+<td>402.9 MB</td>
+<td>1.6 times</td>
+</tr>
 </tbody>
 </table>
 <p>On a compressed filesystem the difference is larger in proportion, because positions compress worse than the rest: zstd halves them.</p>
-<p>Indexing the texts of the first row takes 7% more time and 20% more memory. In searches, only quoted values pay for them: from 16% more time to 4 times as long, when the words are in every document. The pages with positions stay on disk until a phrase needs them. The <a href="https://github.com/RogueTeam/textiplex#positions">README</a> has each measurement.</p>
+<p>Indexing the texts of the first row takes 7% more time and 20% more memory, and the ones of the last row 16% and 24%. In searches, only quoted values pay for them: from 16% more time to 4 times as long, when the words are in every document. The pages with positions stay on disk until a phrase needs them. The <a href="https://github.com/RogueTeam/textiplex#positions">README</a> has each measurement.</p>
 </main>
 </body>
 </html>

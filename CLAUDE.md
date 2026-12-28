@@ -45,13 +45,24 @@ go test -run '^$' -fuzz FuzzCorruptIndex -fuzztime 5m -fuzzminimizetime 20x ./cl
 go test ./docs
 go test ./docs -update
 
+# The same work with textiplex, Bluge and Bleve: its tests, and the measurement,
+# which leaves the results in out.txt
+for module in bench/*/; do (cd $module && go test ./...); done
+sh bench/run.sh
+
 # Wikipedia (go generate ./testsuite/wikipedia downloads it, tens of GB)
 TEST_HEAVY=1 WIKIPEDIA_FILENAME=... go test -run '^$' -bench 'HeavyWriter$' -benchtime 1x -timeout 0 .
 ```
 
-`bench/bleve`, `bench/bluge_fork` and `bench/bluge_upstream` are modules of their
-own with the same benchmarks over other engines. The root module never imports
-them.
+Every directory of `bench/` is a module of its own, and the root one never imports
+them. `bench/comparison` has what the engines share: 100,000 articles of Wikipedia,
+the queries and the measuring. Each of the others has one engine, in a
+`comparison_test.go` with a function that indexes and one that opens the index.
+
+GitHub runs all the tests, without the benchmarks and the fuzzer, with every push to
+any branch: `.github/workflows/test.yaml`. A test that fails only sometimes breaks it
+for everybody: run a new one with `-count 100` if something in it changes from run to
+run, like the order of a map.
 
 ## Architecture
 
@@ -237,7 +248,7 @@ The hard limits:
 1. **Whoever does not use a feature does not pay for it.** Not in time, not in
    allocations, not in the file. If it cannot be free it is opt-in, with a
    constructor or a struct field that is off by default. Positions are the example:
-   they make a text index 2 to 3.2 times larger, so they are
+   they make a text index 1.6 to 3.2 times as large, so they are
    `fields.TextFieldWithPositions` and `TextField` did not change.
 2. **Allocations of the existing benchmarks do not go up.** They are exact and do
    not depend on the machine:
@@ -294,6 +305,15 @@ with positions, `HeavyWriterWithPositions` included.
 - `B/op` is traffic, not memory in use. For that look at `peak-RSS-MB`, or at
   `RssAnon` in `/proc/self/status` to leave the mapped files out.
 - Report what got worse too.
+
+To compare with other engines there is `bench/`, and
+`docs/maintainers/comparison.html` says how. Everything that is the same for all of
+them goes in `bench/comparison`, so that no engine is measured in another way. Use
+each one in its fastest way, and in its last version. The README has the results of
+one run on one machine: replace all of them or none. In the last one, the others win
+in two things. Searches that many documents match, because `ResolveScores` sorts all
+of them and the others keep only the best 10 as they go. And the size of the index,
+because nothing in the file is compressed and a term takes at least 176 bytes.
 
 ## Testing
 
@@ -405,8 +425,10 @@ adjectives.
   `package.json`. A bug found on the way is a `fix:` of its own.
 - What breaks a program ends with a paragraph `BREAKING CHANGE: ...`, which makes a
   major version. In Go that also changes the import path: `go.mod`, every import,
-  `bench/bluge_fork/go.mod`, the README and `docs/`.
-- Pushing to `dev` tags a version and pushing to `main` releases it.
+  the `go.mod` of `bench/textiplex` and `bench/bluge_fork`, the README and `docs/`.
+- Pushing to `dev` tags a version and pushing to `main` releases it. Pushing anywhere
+  runs the tests.
+- The version comes from the last commit of the push only. Push one commit at a time.
 - The license is AGPL-3.0, for contributions too.
 
 ## Known issues

@@ -3,6 +3,7 @@ package storage_test
 import (
 	"encoding/binary"
 	"fmt"
+	"math/bits"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -293,7 +294,10 @@ func TestDamagedPositions(t *testing.T) {
 		"block start off by one":   func(s *storage.Storage) { s.PositionBlocks[1].Start++ },
 		"mask bit set":             func(s *storage.Storage) { s.PositionBlocks[2].Mask = ^uint64(0) },
 		"mask cleared":             func(s *storage.Storage) { s.PositionBlocks[2].Mask = 0 },
-		"huge frequency":           func(s *storage.Storage) { s.TokenFrequencies[3].Frequency = 1<<32 - 1 },
+		"huge frequency": func(s *storage.Storage) {
+			// Of one with positions: which field goes first changes in each run
+			s.TokenFrequencies[bits.TrailingZeros64(s.PositionBlocks[0].Mask)].Frequency = 1<<32 - 1
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assertions := assert.New(t)

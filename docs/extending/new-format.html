@@ -31,7 +31,7 @@
 <li><strong>Their size has to be known before writing them.</strong> A merge writes several regions at the same time, each one in its place.</li>
 <li><strong>It costs nothing to who does not use it.</strong> Not a byte in the file, and not an allocation in memory.</li>
 </ul>
-<p>Then write down how much it takes, before writing code. For positions it was 8 bytes for each word of the text, and 16 for each 64 token frequencies. The index of a text grows two or three times. That number is what made them optional.</p>
+<p>Then write down how much it takes, before writing code. For positions it was 8 bytes for each word of the text, and 16 for each 64 token frequencies. The index of a text becomes from 1.6 to 3 times as large. That number is what made them optional.</p>
 
 <h2 id="version">3. The version</h2>
 <p>Any change, however small, needs a new number. The format changed several times <a href="../reference/file-format.html#versions">before v1.9.0</a> without one, and those files cannot be told from a damaged one.</p>

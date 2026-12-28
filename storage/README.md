@@ -309,10 +309,10 @@ Where:
 
 ## Benchmarks
 
-1M documents with 3 fields each and 1 unique token per field (Bluge-equivalent).
+1M documents with 3 fields each and 1 unique token per field.
 Medians of 5 runs of v2.0.0 on an Intel Core i7-1280P, Linux, amd64, Go 1.27.4.
-The [README](../README.md#current-code) compares them with the other engines, and
-has the queries.
+The [README](../README.md#current-code) has the rest of them, and the comparison
+with other engines.
 
 | Operation | Time | Throughput | Heap | Allocs |
 |---|---|---|---|---|
@@ -345,5 +345,5 @@ export — 25,653,263 documents** (id + `title` + `content`, parsed with
 > not a substitute.
 
 ~214 GB/hour during segment creation, ~112 GB/hour end-to-end. **Bluge
-(upstream and fork) and Bleve all OOM during the merge and never finish** —
+(upstream and [fork](https://github.com/pluto-org-co/bluge)) and Bleve all OOM during the merge and never finish** —
 textiplex is the only Go FTS engine able to fully index Wikipedia.

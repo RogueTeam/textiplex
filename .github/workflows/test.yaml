@@ -1,0 +1,50 @@
+name: Tests
+
+# Every test, on every push to any branch. The benchmarks do not run here.
+on:
+  push:
+    branches: ["**"]
+
+permissions:
+  contents: read
+
+jobs:
+  textiplex:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        run: go vet ./...
+      - name: Tests
+        run: go test ./...
+      - name: Tests with the race detector
+        run: go test -race ./storage ./query ./dorks .
+      - name: Tests with the AVX2 ranking
+        run: go test -tags simd ./query .
+        env:
+          GOEXPERIMENT: simd
+          FORCE_SIMD: 1
+
+  # The modules that compare textiplex with other engines
+  comparison:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [comparison, textiplex, bluge_fork, bluge_upstream, bleve]
+    defaults:
+      run:
+        working-directory: bench/${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: bench/${{ matrix.module }}/go.*
+      - name: Vet
+        run: go vet ./...
+      - name: Tests
+        run: go test ./...

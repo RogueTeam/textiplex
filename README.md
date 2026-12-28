@@ -1,13 +1,14 @@
 # textiplex
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/RogueTeam/textiplex/v2.svg)](https://pkg.go.dev/github.com/RogueTeam/textiplex/v2)
+[![Tests](https://github.com/RogueTeam/textiplex/actions/workflows/test.yaml/badge.svg?branch=main)](https://github.com/RogueTeam/textiplex/actions/workflows/test.yaml)
 [![Release](https://img.shields.io/github/v/release/RogueTeam/textiplex)](https://github.com/RogueTeam/textiplex/releases)
 [![Go version](https://img.shields.io/github/go-mod/go-version/RogueTeam/textiplex)](go.mod)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-A high-performance, low-memory full-text search engine written in Go. Built from first principles with zero OOP overhead, immutable mmap'd index files, and a streaming merge pipeline that outperforms every Go FTS engine benchmarked to date.
+A high-performance, low-memory full-text search engine written in Go. Built from first principles with zero OOP overhead, immutable mmap'd index files, and a streaming merge pipeline. It indexes faster than every other Go FTS engine [benchmarked to date](#compared-with-bluge-and-bleve).
 
-**textiplex is the only Go full-text search engine able to fully index English Wikipedia.** On a single desktop CPU it indexed the complete 120 GB export — 25.65M documents — into a 70 GB index inside a bounded memory envelope (14 GB peak during indexing) in about 1 h 5 min of wall time. Bluge (both upstream and a heavily optimized fork) and Bleve all ran out of memory and crashed during the merge, well before finishing. See [Benchmarks](#benchmarks).
+**textiplex is the only Go full-text search engine able to fully index English Wikipedia.** On a single desktop CPU it indexed the complete 120 GB export — 25.65M documents — into a 70 GB index inside a bounded memory envelope (14 GB peak during indexing) in about 1 h 5 min of wall time. Bluge (both [upstream](https://github.com/blugelabs/bluge) and [a heavily optimized fork](https://github.com/pluto-org-co/bluge)) and [Bleve](https://github.com/blevesearch/bleve) all ran out of memory and crashed during the merge, well before finishing. See [Benchmarks](#benchmarks).
 
 ## Documentation
 
@@ -19,7 +20,7 @@ The same pages are in [`docs`](docs): open `docs/index.html` with a browser, no 
 
 Most search engines in Go are ports or wrappers of JVM-era architectures — Lucene's segment model translated into Go, with all the object allocation patterns that implies. textiplex is built differently.
 
-**Zero OOP.** No interface dispatch on the hot path. No virtual method tables. No heap allocation where a value or a slice will do. Functions operate on concrete types directly. The result is a build pipeline with several times fewer allocations than the best available Go alternative.
+**Zero OOP.** No interface dispatch on the hot path. No virtual method tables. No heap allocation where a value or a slice will do. Functions operate on concrete types directly. The result is a build pipeline with fewer allocations than any other Go engine: from 1.6 to 5 times fewer [with 100,000 articles](#compared-with-bluge-and-bleve).
 
 **Immutable files.** An index segment is a single mmap'd file. Once written it is never modified in place. Queries read directly from OS-managed pages with zero deserialization cost. The page cache is your cache.
 
@@ -33,7 +34,7 @@ Most search engines in Go are ports or wrappers of JVM-era architectures — Luc
 
 ### Full English Wikipedia — the headline result
 
-textiplex indexed the **complete English Wikipedia export end to end**. No other Go FTS engine tested could do this: Bluge upstream, the optimized Bluge fork, and Bleve all exhausted memory and crashed during the merge phase, never reaching completion.
+textiplex indexed the **complete English Wikipedia export end to end**. No other Go FTS engine tested could do this: Bluge upstream, the [optimized Bluge fork](https://github.com/pluto-org-co/bluge), and Bleve all exhausted memory and crashed during the merge phase, never reaching completion.
 
 This run is from an **Intel Core i9-10900K @ 3.70 GHz** (10 cores / 20 threads), Linux, amd64, with an earlier version of the code.
 
@@ -59,44 +60,93 @@ Segment creation stayed inside a bounded memory envelope on a consumer desktop C
 
 ### Current code
 
-Everything below comes from one run of v2.0.0 on one machine:
+Everything below comes from one machine:
 
 | CPU | Memory | Disk | System | Go |
 |---|---|---|---|---|
 | Intel Core i7-1280P, 14 cores and 20 threads | 32 GB | tmpfs | Linux 7.3.10, amd64 | 1.27.4 |
 
-Times are medians of 5 runs. Heap and allocations are totals per operation (`B/op`, `allocs/op`), not what is in use at once. Every engine writes to `/tmp`, which is in memory on this machine, so none of them waits for a disk. It is a laptop processor with two kinds of core: take differences under about 10% as noise.
+Everything is written to `/tmp`, which is in memory on this machine, so nothing waits for a disk. It is a laptop processor with two kinds of core: take differences under about 10% as noise.
 
-To repeat them, run `go test -run '^$' -bench . -benchmem -count 5 ./...` here, and in each module of [`bench`](bench) for the other engines.
+To repeat it, run `sh bench/run.sh` for the comparison, or `sh bench/run.sh all` for everything. The results are left in `out.txt`.
+
+#### Compared with Bluge and Bleve
+
+100,000 articles of the [Simple English Wikipedia](https://simple.wikipedia.org), taken from the [copy that Wikipedia publishes of its own search index](https://dumps.wikimedia.org/other/cirrus_search_index/): the title and the plain text of each one, 168 MB in all. Every engine gets the same articles in batches of 5,000, indexes both fields with its own English analyzer, without stop words, and stores nothing but the id.
+
+**textiplex indexes faster than the others, and it is the fastest when a search needs all the words, or a phrase. It is slower with one word or any of the words, up to twice as slow as Bleve, and its index is the largest.**
+
+| Engine | Version |
+|---|---|
+| **textiplex** | This repository |
+| **Bluge fork** | [pluto-org-co/bluge](https://github.com/pluto-org-co/bluge), commit [`64dc3ec`](https://github.com/pluto-org-co/bluge/commit/64dc3ecde620b994caac09ab40f4bd9a49e6ba36), made to index faster |
+| **Bluge** | [blugelabs/bluge](https://github.com/blugelabs/bluge) v0.2.2 |
+| **Bleve** | [blevesearch/bleve](https://github.com/blevesearch/bleve) v2.6.4 |
+
+Indexing, from the articles in memory to the index in its files. Medians of 3 rounds in which the engines take turns. CPU time adds up all the processors, and peak memory does not count files.
+
+| Without positions | Time | CPU time | Peak memory | Index size |
+|---|---|---|---|---|
+| **textiplex** | **2.70 s** | 28.1 s | 1.70 GB | 256 MB |
+| Bleve, `Index` | 3.32 s | 45.1 s | 4.83 GB | 105 MB |
+| Bluge fork, `OfflineWriter` | 5.08 s | 52.1 s | 4.66 GB | 67 MB |
+| Bluge, `Writer` | 5.70 s | 47.8 s | 5.22 GB | 105 MB |
+| Bleve, `Builder`, one goroutine | 16.3 s | **21.9 s** | **0.37 GB** | **66 MB** |
+| Bluge, `OfflineWriter`, one goroutine | 22.8 s | 30.6 s | 0.38 GB | 67 MB |
+
+| With positions, for phrases | Time | CPU time | Peak memory | Index size |
+|---|---|---|---|---|
+| **textiplex** | **3.13 s** | 31.2 s | 2.11 GB | 403 MB |
+| Bleve, `Index` | 3.62 s | 61.1 s | 8.23 GB | 266 MB |
+| Bluge fork, `OfflineWriter` | 7.20 s | 65.7 s | 6.91 GB | 212 MB |
+| Bluge, `Writer` | 8.21 s | 75.6 s | 8.59 GB | 239 MB |
+| Bleve, `Builder`, one goroutine | 20.0 s | **29.5 s** | 0.71 GB | 229 MB |
+| Bluge, `OfflineWriter`, one goroutine | 29.7 s | 41.8 s | **0.58 GB** | **211 MB** |
+
+- Bleve's `Index` is the closest. Its time is also the one that changes the most: from 2.55 to 3.70 s without positions, once below textiplex.
+- `Index` in Bleve and `Writer` in Bluge can be searched while they are written, and leave several segments. The rest leave one.
+- Of the ones that use all the processors, textiplex needs the least memory, from a fourth to about a third of the others. The writers with one goroutine need even less: textiplex takes from 3 to 4.6 times as much.
+- The index of textiplex is 3.9 times the smallest one, and 1.9 times with positions. It is not compressed, so that it is read as it is on disk, and each different word takes at least 176 bytes. [A filesystem with compression](https://rogueteam.github.io/textiplex/operating/memory.html#compression) makes it smaller.
+
+Searching: the average time to get the 10 best articles, one search at a time. The searches are 1,000 titles of two to five words; for one word, the last one of each title.
+
+| | One word | Any of the words | All of the words | The phrase |
+|---|---|---|---|---|
+| **textiplex** | 164 µs | 444 µs | **42.8 µs** | **43.6 µs** |
+| Bleve | **82.5 µs** | **280 µs** | 54.8 µs | 205 µs |
+| Bluge fork | 159 µs | 387 µs | 54.5 µs | 224 µs |
+| Bluge | 150 µs | 375 µs | 52.6 µs | 204 µs |
+
+- textiplex sorts every article that matches before it returns the first one, and the others keep only the best 10 as they go. The more articles match, the more that costs, and one word or any of the words match the most.
+- All of them return practically the same number of articles, except for phrases. Bluge and Bleve return only the articles with the phrase. textiplex puts those first and goes on with the ones that have the words apart.
+
+[The documentation](https://rogueteam.github.io/textiplex/maintainers/comparison.html) says what else is not the same, and how to add an engine.
 
 #### 1M-document construction
 
-1M documents, 3 fields per document, 1 unique token per field — the direct equivalent of Bluge's `BenchmarkOfflineWriter`. For the Bluge fork and Bleve, the fastest of their writers.
+From here on, textiplex by itself, v2.0.0. Times are medians of 5 runs. Heap and allocations are totals per operation (`B/op`, `allocs/op`), not what is in use at once.
 
-| Engine | Time | Throughput | Heap | Allocs |
+1M documents, 3 fields per document, 1 unique token per field.
+
+| | Time | Throughput | Heap | Allocs |
 |---|---|---|---|---|
-| **textiplex** `BuildFrom` | 1.75 s | — | 1.70 GB | 21.2M |
-| **textiplex** `Writer.Batch` + `Writer.Merge`, to one segment on disk | 1.91 s | — | 1.75 GB | 21.2M |
-| **textiplex** `Merge` 2×500K→1M | 876 ms | 875 MB/s | 0.96 GB | 15.0M |
-| **textiplex** `Load` | 3.54 ms | — | 2.1 KB | 8 |
-| Bluge fork | 4.23 s | — | 6.34 GB | 104.9M |
-| Bluge upstream | 9.26 s | — | 8.20 GB | 131.0M |
-| Bleve | 22.3 s | — | 10.07 GB | 146.5M |
-
-From the documents to one segment on disk, textiplex is **2.2× faster than the Bluge fork, 4.9× than Bluge upstream and 11.7× than Bleve**, with 3.6×, 4.7× and 5.8× less heap, and 4.9×, 6.2× and 6.9× fewer allocations.
+| `BuildFrom` | 1.75 s | — | 1.70 GB | 21.2M |
+| `Writer.Batch` + `Writer.Merge`, to one segment on disk | 1.91 s | — | 1.75 GB | 21.2M |
+| `Merge` 2×500K→1M | 876 ms | 875 MB/s | 0.96 GB | 15.0M |
+| `Load` | 3.54 ms | — | 2.1 KB | 8 |
 
 `Load` maps the file and slices it. All it goes through is the header of each posting list, 16 bytes per token, so it has no throughput.
 
 #### Query latency
 
-Boolean queries over 1,000 documents with one `body` field: 50 terms shared by every document, one to five times each, plus one term unique to the document. Every engine finds and scores all the matches; none of them sorts the results here.
+Boolean queries over 1,000 documents with one `body` field: 50 terms shared by every document, one to five times each, plus one term unique to the document. The matches are found and scored, but not sorted.
 
-| Query | textiplex | Bluge fork | Bluge upstream |
-|---|---|---|---|
-| Selective: one term, one document | 1.14 µs / 38 allocs | 3.76 µs / 41 allocs | 3.69 µs / 42 allocs |
-| Should: three terms, every document | 56.0 µs / 65 allocs | 270 µs / 2,065 allocs | 258 µs / 2,067 allocs |
-| Must: three terms, every document | 48.2 µs / 79 allocs | 280 µs / 2,076 allocs | 277 µs / 2,077 allocs |
-| Combined: Must, two Shoulds and a MustNot that leaves no document | 5.09 µs / 60 allocs | 99.4 µs / 98 allocs | 110 µs / 103 allocs |
+| Query | Time | Allocs |
+|---|---|---|
+| Selective: one term, one document | 1.14 µs | 38 |
+| Should: three terms, every document | 56.0 µs | 65 |
+| Must: three terms, every document | 48.2 µs | 79 |
+| Combined: Must, two Shoulds and a MustNot that leaves no document | 5.09 µs | 60 |
 
 #### Unfielded terms
 
@@ -152,6 +202,8 @@ What [positions](#phrases-and-positions) cost to the fields that have them. The 
 | Text to merged index | 2.36 s (25.2 MB/s) | 2.53 s (23.5 MB/s) |
 | Peak resident memory | 372 MB | 447 MB |
 | Heap | 0.83 GB / 4.53M allocs | 1.02 GB / 4.63M allocs |
+
+With the articles of [the comparison](#compared-with-bluge-and-bleve), positions take 16% more time and 24% more memory, and the index is 1.6 times as large.
 
 Queries through `Reader.QueryString`, first page of 10 ids. The common words are several times in almost every document, which is the worst case for a phrase:
 
@@ -468,7 +520,7 @@ if token, found := field.Tokens.GetString("york"); found {
 
 The slices point into the mapped file: do not modify them or use them after `Close`. A tokenizer of your own has to set `tokenizer.Token.Offset` for the offsets to mean anything; phrases do not need it.
 
-**What they cost.** Every token of the field takes 8 more bytes in the index, plus 0.25 for every different token of a document. In English text that makes the index between 2 and 3.2 times larger, more the more a document repeats its words, and a compressed filesystem recovers only about half of it. Indexing takes more time and memory for the same reason, and quoted values read the positions of their terms. The other queries cost the same as without positions: they never read those pages. See the [benchmarks](#positions).
+**What they cost.** Every token of the field takes 8 more bytes in the index, plus 0.25 for every different token of a document. In English text that makes the index between 1.6 and 3.2 times as large, more when documents repeat their words and less when there are many different ones, and a compressed filesystem recovers only about half of it. Indexing takes more time and memory for the same reason, and quoted values read the positions of their terms. The other queries cost the same as without positions: they never read those pages. See the [benchmarks](#positions).
 
 #### Sort modes
 
@@ -597,7 +649,3 @@ textiplex makes deliberate trade-offs you should know before building on it.
 ## Status
 
 textiplex is under active development. The storage layer, streaming merge pipeline, BM25 query engine, and tokenizers are complete and benchmarked — together they indexed the full English Wikipedia export end to end (see [Benchmarks](#benchmarks)). Ongoing work focuses on the public API surface and ergonomics.
-
-## Author
-
-Built by [Antonio Donis](https://github.com/Shoriwe) - [email](mailto:antoniodonis.job.contact@gmail.com).

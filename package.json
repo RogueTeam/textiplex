@@ -15,7 +15,6 @@
     "url": "git+https://github.com/RogueTeam/textiplex.git"
   },
   "license": "AGPL-3.0",
-  "author": "Antonio Donis",
   "type": "commonjs",
   "main": "index.js",
   "scripts": {

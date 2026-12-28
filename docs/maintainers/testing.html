@@ -12,7 +12,7 @@
 <body>
 <header class="top"><a class="home" href="../index.html">textiplex</a></header>
 <main>
-<h1 data-index="tests; fuzzing; go test">Testing</h1>
+<h1 data-index="tests; fuzzing; go test; GitHub Actions">Testing</h1>
 <p class="lead">A search engine that loses a document does not say it. So the tests do not check examples as much as rules: that every document is there, once, whatever you do to the index.</p>
 
 <h2 id="run">Run them</h2>
@@ -21,8 +21,20 @@ go test -short ./...           # without the slow ones
 go test -race ./storage ./query ./dorks .</pre>
 <p>With the AVX2 version of the ranking. The tag compiles it, and the variable is what makes it run:</p>
 <pre data-lang="sh">FORCE_SIMD=1 GOEXPERIMENT=simd go test -tags simd ./query .</pre>
-<p>And the fuzzer, after any change in <code>storage</code> or <code>query</code>:</p>
+<p>The fuzzer, after any change in <code>storage</code> or <code>query</code>:</p>
 <pre data-lang="sh">go test -run '^$' -fuzz FuzzCorruptIndex -fuzztime 5m -fuzzminimizetime 20x ./claude/reviews/</pre>
+<p>And the ones of the <a href="comparison.html">comparison with other engines</a>, which are in modules of their own:</p>
+<pre data-lang="sh">for module in bench/*/; do (cd $module &amp;&amp; go test ./...); done</pre>
+
+<h2 id="ci" data-index="continuous integration; GitHub Actions; workflows">On GitHub</h2>
+<p>Every push, to any branch, runs all of this on GitHub except the fuzzer, and the commit gets a mark with the result. It is in <code>.github/workflows/test.yaml</code>, and it takes a few minutes.</p>
+<ul>
+<li><strong>It does not run the benchmarks.</strong> Those machines are shared and different each time, so the numbers would say nothing.</li>
+<li>If you push several commits at once, it runs for the last one.</li>
+<li>In your fork, it runs in your fork, and you have to turn Actions on there first. A pull request from it does not run it again here.</li>
+<li>It does not run for a commit with <code>[ci skip]</code> in its message, like the one that <a href="releases.html#branches">writes the changelog</a>.</li>
+<li>The race detector only runs over the packages that work in parallel. With all of them it takes minutes and more than 6 GB.</li>
+</ul>
 
 <h2 id="where">Where they are</h2>
 <table>
@@ -68,6 +80,10 @@ go test -race ./storage ./query ./dorks .</pre>
 <tr>
 <td><code>docs/</code></td>
 <td>That <a href="writing-docs.html">this documentation</a> is true</td>
+</tr>
+<tr>
+<td><code>bench/*/comparison_test.go</code></td>
+<td>That textiplex and <a href="comparison.html">the other engines</a> answer the same</td>
 </tr>
 </tbody>
 </table>

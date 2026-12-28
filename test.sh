@@ -11,6 +11,8 @@ runTestsAndBenchs() (
 
 
 runTestsAndBenchs ./
+runTestsAndBenchs ./bench/comparison
+runTestsAndBenchs ./bench/textiplex
 runTestsAndBenchs ./bench/bleve
 runTestsAndBenchs ./bench/bluge_upstream
 runTestsAndBenchs ./bench/bluge_fork

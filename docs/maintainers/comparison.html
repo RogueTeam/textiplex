@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Comparing with other engines - textiplex</title>
+<meta name="description" content="The benchmark in which textiplex, Bluge and Bleve do the same work: how to run it, what it measures, what makes it fair, what it does not say, and how to add an engine." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="Bluge; Bleve; comparison with other engines; benchmarks, with other engines">Comparing with other engines</h1>
+<p class="lead">100,000 articles of Wikipedia, and the same questions for everybody. <code>bench/</code> has what it takes to repeat it on your machine with one command, and this page says what the numbers mean.</p>
+
+<h2 id="run" data-index="bench/run.sh; out.txt">Run it</h2>
+<p>From the root of the repository, with nothing else running:</p>
+<pre data-lang="sh">sh bench/run.sh</pre>
+<p>It takes 11 minutes on the machine of the README, most of them for Bluge and Bleve, and leaves the results in <code>out.txt</code>, which git ignores. With <code>sh bench/run.sh all</code>, the benchmarks <a href="measuring.html#list">of textiplex by itself</a> come after them.</p>
+<p>The first time, it also downloads the articles, a few hundred megabytes. The indexes go to <code>TMPDIR</code>, or to <code>/tmp</code> if it is not set. Leave some gigabytes free there.</p>
+<p>To run only a part of it:</p>
+<pre data-lang="sh">cd bench/comparison &amp;&amp; go run ./download    # only once
+cd ../bleve &amp;&amp; go test -run '^$' -bench Search -benchtime 5x .</pre>
+
+<h2 id="work" data-index="articles.txt">What they do</h2>
+<p><strong>The articles</strong> are the first 100,000 of the <a href="https://simple.wikipedia.org">Simple English Wikipedia</a>, each with its title and its text, 168 MB in all. They come from the <a href="https://dumps.wikimedia.org/other/cirrus_search_index/">copy that Wikipedia publishes of its own search index</a>, so they are the plain text that its search box looks into. People wrote them, so a few words are everywhere and most of them are rare. That is what decides how fast a search engine is, and texts made by a program rarely have it.</p>
+<p><strong>The index</strong> has two fields, the title and the text. Each engine uses its own analyzer for English, without stop words, and stores nothing but the id. There are two indexes: <code>terms</code> has no positions, and <code>positions</code> has them.</p>
+<p><strong>The searches</strong> are 1,000 titles, of two to five words, taken evenly from all of them. They look into the text, one after another, and ask for the 10 best articles by BM25:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>It looks for</th>
+<th>In the case of <em>Republic of Ireland</em></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>word</code></td>
+<td>The last word of the title</td>
+<td><em>Ireland</em></td>
+</tr>
+<tr>
+<td><code>any</code></td>
+<td>Any of the words</td>
+<td><em>Republic</em> or <em>Ireland</em></td>
+</tr>
+<tr>
+<td><code>all</code></td>
+<td>All of the words</td>
+<td><em>Republic</em> and <em>Ireland</em></td>
+</tr>
+<tr>
+<td><code>phrase</code></td>
+<td>The words together, in order</td>
+<td><em>Republic of Ireland</em></td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="engines" data-index="Bluge, fork of; OfflineWriter">The engines</h2>
+<table>
+<thead>
+<tr>
+<th>Directory</th>
+<th>Engine</th>
+<th>How it indexes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>textiplex</code></td>
+<td>This repository</td>
+<td><code>Writer.Batch</code> from every processor, and then <code>Writer.Merge</code></td>
+</tr>
+<tr>
+<td><code>bluge_fork</code></td>
+<td><a href="https://github.com/pluto-org-co/bluge">The fork of Bluge made by Pluto</a> to index faster</td>
+<td><code>OfflineWriter</code>, from every processor</td>
+</tr>
+<tr>
+<td><code>bluge_upstream</code></td>
+<td><a href="https://github.com/blugelabs/bluge">Bluge</a> 0.2.2</td>
+<td><code>offline</code> is its <code>OfflineWriter</code>, and <code>online</code> its <code>Writer</code></td>
+</tr>
+<tr>
+<td><code>bleve</code></td>
+<td><a href="https://github.com/blevesearch/bleve">Bleve</a> 2.6.4</td>
+<td><code>offline</code> is its <code>Builder</code>, and <code>online</code> its <code>Index</code></td>
+</tr>
+</tbody>
+</table>
+<p>In Bluge and in Bleve, the offline one is made for this but uses one processor. The online one uses several, can be searched meanwhile, and leaves several segments. The README shows both, because one wins in time and the other in memory. The searches are always over an index of one segment.</p>
+<p>Each engine is a module of its own, so that none changes the dependencies of another, and none of them reaches the ones of textiplex. <code>bench/comparison</code> is what they share: the articles, the queries and the measuring.</p>
+
+<h2 id="numbers" data-index="cpu-s/op; peak-MB; index-MB; found/query">What the numbers are</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ns/op</code></td>
+<td>In <code>Index</code>, from the articles in memory to the finished index in its files</td>
+</tr>
+<tr>
+<td><code>cpu-s/op</code></td>
+<td>Seconds of processor, those of all of them added up. It is what indexing takes from the rest of the machine. A thread that works alone does more in each second than twenty that share the cores, so compare writers that use the same number</td>
+</tr>
+<tr>
+<td><code>peak-MB</code></td>
+<td>The most memory that was in use at once. <a href="measuring.html#memory">Without files</a>, which the system can drop</td>
+</tr>
+<tr>
+<td><code>index-MB</code></td>
+<td>What the files of the index take</td>
+</tr>
+<tr>
+<td><code>µs/query</code></td>
+<td>In <code>Search</code>, what one search takes on average</td>
+</tr>
+<tr>
+<td><code>found/query</code></td>
+<td>How many articles a search returns on average, 10 at most</td>
+</tr>
+</tbody>
+</table>
+<p>Look at <code>found/query</code> first. An engine that finds much less than the others is not faster: it is doing less.</p>
+
+<h2 id="results" data-index="results of the comparison">What came out</h2>
+<p><a href="https://github.com/RogueTeam/textiplex#compared-with-bluge-and-bleve">The README</a> has all the numbers. textiplex indexes faster than the others, and it is the fastest with all of the words and with phrases. It loses in two things, and both come from how it is made:</p>
+<ul>
+<li><strong>Searches that many articles match</strong>, with one word or with any of them. textiplex <a href="scoring.html#determinism">sorts all of them</a> before it returns the first one. The others keep only the best 10 as they go.</li>
+<li><strong>The size of the index.</strong> The file is not compressed, so that <a href="storage.html#mapping">it can be used as it is</a>, and each different term takes <a href="../operating/memory.html#size">at least 176 bytes</a>.</li>
+</ul>
+
+<h2 id="fair" data-index="fair benchmarks">What makes it fair</h2>
+<ul>
+<li>The articles are in memory before the clock starts, and do not count as memory of anybody.</li>
+<li>Every engine gets them in batches of 5,000.</li>
+<li>The engines take turns, three times, with a pause before each one. Whatever else the machine does, and the heat of the processor, affects them alike.</li>
+<li>All the searches run once before they are measured, so nothing waits for the disk.</li>
+<li><code>go test</code> checks in each module that the engine answers a list of questions over a few articles, and the answers are the same for all of them.</li>
+<li><strong>Every engine is used in the best way that we know.</strong> If you know a faster one, it is a change to send.</li>
+</ul>
+
+<h2 id="limits">What it does not say</h2>
+<ul>
+<li><strong>Each engine cuts words in its own way.</strong> The stemmer of textiplex is the simplest one. So the articles found are not exactly the same.</li>
+<li><strong>A phrase is not the same for everybody.</strong> Bluge and Bleve return only the articles with the phrase. textiplex puts them first, and <a href="../searching/phrases.html">goes on with the ones that have the words apart</a>.</li>
+<li><strong>They do not do the same things.</strong> Bluge and Bleve can store the texts, change and delete documents, and search while they write. textiplex cannot, and part of the difference comes from there.</li>
+<li><strong>There is one search at a time.</strong> How they do with many at once is not measured.</li>
+</ul>
+
+<h2 id="add" data-index="engines, adding">Add an engine</h2>
+<ol>
+<li>Make a directory in <code>bench/</code> with a <code>go.mod</code> that has <code>replace comparison =&gt; ../comparison</code>.</li>
+<li>Write its <code>comparison_test.go</code>, with a function that indexes the articles and another one that opens the index. <code>comparison.Build</code> and <code>comparison.Open</code> say what each has to do, and the one of textiplex is a good one to copy.</li>
+<li>Run <code>go test .</code> until it passes.</li>
+<li>Add the directory to the two loops of <code>bench/run.sh</code>, and to the list of <code>.github/workflows/test.yaml</code>.</li>
+<li>Add its row to the table above and to the ones of the README.</li>
+</ol>
+
+<h2 id="publish" data-index="README, numbers of">Publish the results</h2>
+<p>The README has the results of <strong>one machine and one run</strong>, for all the engines. When you update them, update all of them, and the table with the machine too. Numbers of different days or machines do not go together.</p>
+<p>They are medians of the three rounds for indexing. If textiplex comes out worse in something, that goes in too.</p>
+</main>
+</body>
+</html>

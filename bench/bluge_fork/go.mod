@@ -3,6 +3,7 @@ module bluge_fork
 go 1.27.4
 
 require (
+	comparison v0.0.0
 	github.com/RogueTeam/textiplex/v2 v2.0.0-00010101000000-000000000000
 	github.com/pluto-org-co/bluge v0.0.0-20260531030518-64dc3ecde620
 	github.com/stretchr/testify v1.12.1
@@ -31,4 +32,7 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/RogueTeam/textiplex/v2 => ../../
+replace (
+	comparison => ../comparison
+	github.com/RogueTeam/textiplex/v2 => ../../
+)

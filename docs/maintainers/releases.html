@@ -53,18 +53,25 @@ speed or memory, and also what got worse.</pre>
 
 <h2 id="branches" data-index="dev; main">Branches</h2>
 <ol>
-<li>A change goes to <code>dev</code>. A workflow computes the version from the commits since the last one, writes the changelog, and puts the tag.</li>
+<li>A change goes to <code>dev</code>. A workflow computes the version from its message, writes the changelog, and puts the tag.</li>
 <li><code>dev</code> goes to <code>main</code>, with a pull request. Another workflow publishes the release.</li>
 </ol>
-<p>The workflows are in <code>.github/workflows</code>. They use <a href="https://github.com/conventional-changelog/standard-version">standard-version</a>, and to see what it would do:</p>
-<pre data-lang="sh">npx standard-version --dry-run</pre>
+<p>A third one <a href="testing.html#ci">runs the tests</a> with every push to any branch. Wait for it before the pull request.</p>
+<aside class="careful">
+<strong>Only the last commit of a push counts</strong>
+<p>The first workflow downloads nothing else. If you push a <code>feat:</code> and a <code>fix:</code> at once, the version is the one of a <code>fix:</code>, and the changelog does not have the feature. Push one, and wait for its version before pushing the next.</p>
+</aside>
+<p>They are in <code>.github/workflows</code>. The first one uses <a href="https://github.com/conventional-changelog/standard-version">standard-version</a>. To see what it would do with the last commit of your branch, give it what it gets there:</p>
+<pre data-lang="sh">git clone --depth 1 "file://$PWD" /tmp/release
+(cd /tmp/release &amp;&amp; npx standard-version --dry-run)</pre>
+<p>In your own copy it says something else. The tags of the last versions are not in the history of <code>main</code>, because each pull request leaves one commit of its own there, and so it counts changes that are already released.</p>
 
 <h2 id="major" data-index="major version; v3">A major version</h2>
 <p>In Go, the number of a major version is part of the import path. Besides the paragraph in the message, this has to change, all at once:</p>
 <ul>
 <li class="check"><label><input type="checkbox" /> The <code>module</code> line of <code>go.mod</code>: <code>…/textiplex/v3</code>.</label></li>
 <li class="check"><label><input type="checkbox" /> Every import, in every module: <code>grep -rl 'textiplex/v2' --include='*.go' .</code></label></li>
-<li class="check"><label><input type="checkbox" /> <code>bench/bluge_fork/go.mod</code>, in its <code>require</code> and its <code>replace</code>.</label></li>
+<li class="check"><label><input type="checkbox" /> <code>bench/textiplex/go.mod</code> and <code>bench/bluge_fork/go.mod</code>, in their <code>require</code> and their <code>replace</code>.</label></li>
 <li class="check"><label><input type="checkbox" /> The README, and the examples of these pages.</label></li>
 <li class="check"><label><input type="checkbox" /> The page about <a href="../start/install.html#from-v1">moving from the previous version</a>.</label></li>
 </ul>

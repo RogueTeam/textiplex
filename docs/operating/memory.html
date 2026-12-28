@@ -90,30 +90,42 @@
 </tr>
 </tbody>
 </table>
-<p>For normal texts, the index takes from 40% to 70% of what the texts do. With positions, more than they do. Three real cases, with 62 MB of technical documentation:</p>
+<p>Compared with the texts, that is from half of what they take to one and a half times as much. With positions, more than the texts. Three real cases:</p>
 <table>
 <thead>
 <tr>
 <th></th>
+<th>Texts</th>
 <th>Index</th>
+<th>With positions</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Without stop words</td>
+<td>14,826 pages of technical documentation, without stop words</td>
+<td>62 MB</td>
 <td>33.5 MB</td>
+<td>80.3 MB</td>
 </tr>
 <tr>
-<td>With them</td>
+<td>The same pages, with stop words</td>
+<td>62 MB</td>
 <td>37.9 MB</td>
+<td>104.4 MB</td>
 </tr>
 <tr>
-<td>With them and positions</td>
-<td>104.4 MB</td>
+<td>100,000 articles of Wikipedia, without stop words</td>
+<td>168 MB</td>
+<td>256 MB</td>
+<td>403 MB</td>
 </tr>
 </tbody>
 </table>
-<p>What makes an index large is <strong>many different terms</strong>, because each takes at least 176 bytes. Identifiers, hashes, numbers with decimals and times in nanoseconds are the usual reasons: every document adds new ones. <a href="../indexing/numbers.html#many-values">Round them</a>, or leave them out of the text.</p>
+<p>Two things make an index large:</p>
+<ul>
+<li><strong>Many different terms</strong>, because each takes at least 176 bytes. The names of an encyclopedia are some of them. Identifiers, hashes, numbers with decimals and times in nanoseconds are worse, because every document adds new ones. <a href="../indexing/numbers.html#many-values">Round them</a>, or leave them out of the text.</li>
+<li><strong>Short texts.</strong> They hardly repeat a word, so almost each of their words takes its 10 bytes.</li>
+</ul>
 
 <h2 id="compression" data-index="compression; btrfs; zstd">Compression</h2>
 <p>textiplex does not compress, so that it can use the file as it is on disk. A filesystem that compresses does it for you. In btrfs, with zstd, the same documents take:</p>

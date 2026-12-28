@@ -1,7 +1,6 @@
 package storage_test
 
 import (
-	"encoding/binary"
 	"fmt"
 	"math/bits"
 	"math/rand/v2"
@@ -68,7 +67,7 @@ func buildPositions(t *testing.T, docs positionTexts) *storage.Storage {
 			}
 			defs = append(defs, def)
 		}
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(doc.id)}, 0, defs...)
+		batch.Insert(testsuite.MakeId(doc.id), 0, defs...)
 	}
 	s := &storage.Storage{}
 	if !assert.New(t).NoError(s.BuildFrom(batch.Documents...)) {
@@ -168,13 +167,13 @@ func TestPositionsSurviveEveryPath(t *testing.T) {
 	}
 }
 
-// Indexes without positions are the version 2 files they always were, byte for
-// byte: turning the feature on is what changes the format.
-func TestPositionsVersion(t *testing.T) {
+// An index without positions does not pay for them: its file has none of their
+// tables, whatever its documents were built or merged from.
+func TestPositionsAreOptional(t *testing.T) {
 	assertions := assert.New(t)
 
 	text := []byte("the quick brown fox jumps over the lazy dog")
-	save := func(positions bool) (file string, version uint16) {
+	build := func(positions bool) *storage.Storage {
 		var def storage.FieldDefinition
 		tokenPool := pool.New[storage.TokenDefinition](16)
 		if positions {
@@ -184,26 +183,19 @@ func TestPositionsVersion(t *testing.T) {
 		}
 		var s storage.Storage
 		assertions.NoError(s.BuildFrom(testsuite.MakeDoc("doc", &def)))
-		file = testsuite.TempFilename(t, "version_*.bin")
-		assertions.NoError(s.SaveTo(file))
-		data, err := os.ReadFile(file)
-		assertions.NoError(err)
-		return file, binary.NativeEndian.Uint16(data[8:])
+		return testsuite.RoundTrip(t, &s)
 	}
 
-	plain, version := save(false)
-	assertions.Equal(storage.VersionV2, version)
-	positional, version := save(true)
-	assertions.Equal(storage.VersionV3, version)
+	plain, positional := build(false), build(true)
+	assertions.Empty(plain.PositionBlocks)
+	assertions.Empty(plain.Positions)
+	assertions.Len(positional.PositionBlocks, 1)
+	count := uint64(len(positional.Positions))
+	assertions.Equal(plain.Size+uint64(storage.PositionBlockSize)+8*count, positional.Size, "a block, and two numbers for each position")
 
-	var a, b storage.Storage
-	assertions.NoError(a.Load(plain))
-	defer a.Close()
-	assertions.NoError(b.Load(positional))
-	defer b.Close()
-	assertions.Equal(storage.VersionV2, mergeAndLoad(t, &a, &a).Version, "nothing to locate")
-	assertions.Equal(storage.VersionV3, mergeAndLoad(t, &a, &b).Version)
-	assertions.Equal(storage.VersionV3, mergeAndLoad(t, &b, &a).Version)
+	assertions.Empty(mergeAndLoad(t, plain, plain).PositionBlocks, "nothing to locate")
+	assertions.Len(mergeAndLoad(t, plain, positional).Positions, int(count))
+	assertions.Len(mergeAndLoad(t, positional, plain).Positions, int(count))
 }
 
 // The same field twice in one document is two texts. Its lengths are summed as

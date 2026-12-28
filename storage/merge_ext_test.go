@@ -614,7 +614,7 @@ func TestMergeDocIDsOrderManyDocs(t *testing.T) {
 		return
 	}
 	for i, id := range want {
-		assertions.Equal(id, merged.DocumentsIds[i].Value.UnsafeString(), "doc id at %d", i)
+		assertions.Equal(id, testsuite.IdName(merged.DocumentsIds[i]), "doc id at %d", i)
 	}
 }
 

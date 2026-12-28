@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Document ids - textiplex</title>
+<meta name="description" content="The id of a document is a UUID: how to take it from your database, how to make a new one, and what to do with keys that are numbers or text." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="document id; ids; UUID; uuid, package; keys, of documents; primary key">Document ids</h1>
+<p class="lead">The id of a document is a UUID. It goes in with the document and it is all that a search gives back, so it has to be something that finds the document wherever you keep it.</p>
+<p>A <code>uuid.UUID</code> is 16 bytes, and textiplex takes them as they are. The type comes with Go, in the package <code>uuid</code>:</p>
+<pre data-lang="go">import "uuid"</pre>
+
+<h2 id="database" data-index="database/sql; PostgreSQL">From your database</h2>
+<p>If your table has a UUID as its key, there is nothing to convert. <code>database/sql</code> reads and writes the type:</p>
+<pre data-lang="go">rows, err := db.Query("SELECT id, title FROM books")
+if err != nil {
+	return err
+}
+defer rows.Close()
+for rows.Next() {
+	var id uuid.UUID
+	var title string
+	if err = rows.Scan(&amp;id, &amp;title); err != nil {
+		return err
+	}
+	field := defs.Get()
+	size := fields.TextField(field, tokens, "title", []byte(title), en.Tokenizer)
+	batch.Insert(id, size, field)
+}
+return rows.Err()</pre>
+<p>And the results of a search go back to it in the same way:</p>
+<pre data-lang="go">for id := range ids {
+	var title string
+	err := db.QueryRow("SELECT title FROM books WHERE id = $1", id).Scan(&amp;title)
+	// ...
+}</pre>
+<p>In JSON a UUID is a text, <code>"b7d1c0c4-5c0e-4f0a-9a53-2e6f1d8b7c10"</code>, in both directions.</p>
+
+<h2 id="new" data-index="uuid.New; uuid.NewV7">New documents</h2>
+<p><code>uuid.New()</code> makes one that nobody has. Keep it with the document, or you will not know what a search found.</p>
+<p><code>uuid.NewV7()</code> makes them in order of time, which is better for the index of a database. For textiplex every kind of UUID is the same, and it does not check that yours are of any of them.</p>
+
+<h2 id="numbers" data-index="integer keys">Keys that are numbers</h2>
+<p>A number fits inside of a UUID, and you can get it back. There is no need to change the table, nor to keep the UUID anywhere:</p>
+<pre data-example="func:NumberID">// NumberID makes the id of a document from its number, and IDNumber gets it back.
+func NumberID(number uint64) (id uuid.UUID) {
+	binary.BigEndian.PutUint64(id[8:], number)
+	return id
+}</pre>
+<pre data-example="func:IDNumber">func IDNumber(id uuid.UUID) (number uint64) {
+	return binary.BigEndian.Uint64(id[8:])
+}</pre>
+
+<h2 id="text" data-index="text keys; string ids">Keys that are text</h2>
+<p>Up to 16 bytes, a text also fits as it is. It is enough for the code of a product or of a country:</p>
+<pre data-example="func:TextID">// TextID makes an id from a text of up to 16 bytes, and IDText gets it back.
+func TextID(text string) (id uuid.UUID) {
+	if len(text) &gt; len(id) {
+		// Cutting it could give the id of another document
+		panic(text + " does not fit in an id")
+	}
+	copy(id[:], text)
+	return id
+}</pre>
+<pre data-example="func:IDText">func IDText(id uuid.UUID) (text string) {
+	return string(bytes.TrimRight(id[:], "\x00"))
+}</pre>
+<p>For longer ones, use a hash:</p>
+<pre data-example="func:KeyID">// KeyID makes an id from a text of any length. The same text always gives the same
+// id, and there is no way back from it.
+func KeyID(key string) (id uuid.UUID) {
+	hash := sha256.Sum256([]byte(key))
+	return uuid.UUID(hash[:16])
+}</pre>
+<p>This one has no way back. Keep the UUID in your database, in a column with an index, to find the document of each result. With a billion documents, the chance that two of them get the same one is less than one in 10<sup>20</sup>.</p>
+<pre data-example="ids">number := NumberID(1250)
+fmt.Println(number, IDNumber(number))
+
+code := TextID("NV-101")
+fmt.Println(code, IDText(code))
+
+fmt.Println(KeyID("contracts/CO1.PCCNTR.123456"))</pre>
+<pre data-output="ids">00000000-0000-0000-0000-0000000004e2 1250
+4e562d31-3031-0000-0000-000000000000 NV-101
+64f5d8e8-d1eb-16bf-4f38-efa92ed841a6</pre>
+<p>The examples of this documentation use <code>TextID</code> and <code>IDText</code>, so that you can tell the documents apart.</p>
+
+<h2 id="unique" data-index="repeated ids; duplicates">Each document has its own</h2>
+<p>textiplex does not check it. Two documents with the same id are two results of the same search, both with that id. It happens when a document is indexed again without <a href="updates.html">making the index from scratch</a>.</p>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"uuid"
+)</pre>
+</details>
+</main>
+</body>
+</html>

@@ -70,8 +70,8 @@ func UnsignedIntegerField[T constraints.Unsigned](dst *storage.FieldDefinition, 
 func NewBatch(docsPoolSize int) (batch *Batch)</pre>
 <p><code>docsPoolSize</code> is how many documents it takes memory for each time. The number of documents you expect is a good value.</p>
 <pre data-example="fields.Batch.Insert">// Inserts a new document into the batch and updates the size of the batch
-func (b *Batch) Insert(id storage.DocumentId, totalFieldsSize uint64, fields ...*storage.FieldDefinition)</pre>
-<p><code>totalFieldsSize</code> is the sum of what the constructors returned.</p>
+func (b *Batch) Insert(id uuid.UUID, totalFieldsSize uint64, fields ...*storage.FieldDefinition)</pre>
+<p><code>id</code> is <a href="../indexing/ids.html">the id</a> of the document, and <code>totalFieldsSize</code>, the sum of what the constructors returned.</p>
 <pre data-example="fields.Batch.Reset">func (b *Batch) Reset()</pre>
 <p>Empties the batch, to use it again after writing it. <a href="../indexing/batches.html">Batches</a>.</p>
 

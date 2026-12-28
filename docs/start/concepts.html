@@ -47,7 +47,7 @@
 
 <h2 id="documents" data-index="document; field; document id">Documents, fields and ids</h2>
 <ul>
-<li>A <strong>document</strong> is an id and a set of fields. The id is yours: up to 128 bytes, usually the key of the document in your database. Give each document a different one. textiplex does not check it, and returns two documents with the same id as two results.</li>
+<li>A <strong>document</strong> is an id and a set of fields. <a href="../indexing/ids.html">The id</a> is a UUID, usually the key of the document in your database. Give each document a different one. textiplex does not check it, and returns two documents with the same id as two results.</li>
 <li>A <strong>field</strong> is a name and the terms of a value. Each field has its own terms: <code>title:york</code> and <code>author:york</code> are different lists. There is no schema. A document has the fields you give it, and an index has the fields its documents have.</li>
 <li><strong>Nothing else is stored.</strong> The index keeps neither the text nor the values, only their terms. A search returns ids, and your program reads the documents wherever it keeps them.</li>
 </ul>

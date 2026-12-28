@@ -13,40 +13,20 @@
 <header class="top"><a class="home" href="../index.html">textiplex</a></header>
 <main>
 <h1 data-index="storage, package">Package storage</h1>
-<p class="lead"><code>import "github.com/RogueTeam/textiplex/v2/storage"</code>. It is the index: how it is built, the file, and how it is read. Applications use it for the ids of documents, and to look inside of an index.</p>
+<p class="lead"><code>import "github.com/RogueTeam/textiplex/v2/storage"</code>. It is the index: how it is built, the file, and how it is read. Applications use it for the descriptions of the fields, and to look inside of an index.</p>
 <p>Everything that a loaded <code>Storage</code> returns points into the mapped file. <strong>It is read only, and it stops being valid when the storage is closed.</strong></p>
 
 <h2 id="documents">Documents</h2>
 <p>What <code>BuildFrom</code> receives. The constructors of <a href="fields.html"><code>fields</code></a> fill most of it.</p>
-<pre data-example="storage.DocumentId">type DocumentId struct {
-	Value RawValue
-}</pre>
-<pre data-example="storage.RawValueFrom">// RawValueFrom copies b into a RawValue. Only the first MaxRawValueSize bytes
-// fit; Size keeps the original length so a longer value can be detected with
-// Truncated (BuildFrom rejects such document ids, and cuts such tokens).
-func RawValueFrom[T ~string | ~[]byte](b T) (v RawValue)</pre>
-<pre data-lang="go">id := storage.DocumentId{Value: storage.RawValueFrom("product-42")}</pre>
-<pre data-example="storage.RawValue">type RawValue struct {
-	Size uint64
-	Data [MaxRawValueSize]byte
-}</pre>
-<pre data-example="storage.RawValue.Bytes">func (v *RawValue) Bytes() (b []byte)</pre>
-<pre data-example="storage.RawValue.Truncated">// Truncated reports whether the value was longer than MaxRawValueSize and so
-// lost bytes when it was stored.
-func (v *RawValue) Truncated() bool</pre>
-<pre data-example="storage.RawValue.UnsafeString">func (v *RawValue) UnsafeString() (s string)</pre>
-<p>The same bytes as a string, without copying them.</p>
-<pre data-example="storage.RawValue.Hash">func (v *RawValue) Hash() (hash uint64)</pre>
-<pre data-example="storage.MaxRawValueSize">const MaxRawValueSize = 128</pre>
 <pre data-example="storage.Document">type Document struct {
-	// External document identifier e.g. "CO1.PCCNTR.123456"
+	// External document identifier e.g. its primary key in a database
 	// Must be unique across the index
-	// Will be inserted sorted into DocumentsIds
-	Id DocumentId
+	Id uuid.UUID
 	// Fields present in this document
 	// Fields absent from this slice are treated as empty for this document
 	Fields []*FieldDefinition
 }</pre>
+<p><a href="../indexing/ids.html">Document ids</a> says where to get one.</p>
 <pre data-example="storage.FieldDefinition">type FieldDefinition struct {
 	// xxh3 hash of the field name
 	Hash uint64
@@ -93,9 +73,8 @@ type FieldPositions struct {
 	// The storage's fields: Fields.Map for lookups by hash, Fields.SortedFields
 	// to visit every field in a fixed order.
 	Fields FieldsTable
-	// Documents mapped only unce to the sub-slices of buffer for quick convertion between
-	// index form and human-readble form
-	DocumentsIds []DocumentId
+	// Id of every document, by its index
+	DocumentsIds []uuid.UUID
 	// Posting lists used once the caller knows which fields-tokens to query
 	PostingLists PostingLists
 	// Token frequencies
@@ -119,21 +98,21 @@ type FieldPositions struct {
 // mapping. A storage that is already loaded is closed first.
 //
 // Load checks the file's structure: magic number, version, that every table
-// fits in the file, and (since format v2) that the footer is present. It does not
-// read every byte, so it stays fast on large indexes; call Verify for the full
-// checksum and cross-reference check. Errors caused by the file's contents
+// fits in the file, and that the footer is present. It does not read every byte,
+// so it stays fast on large indexes; call Verify for the full checksum and
+// cross-reference check. Errors caused by the file's contents
 // wrap ErrCorrupt (or ErrUnsupportedVersion). On error the storage is left
 // empty.
 func (s *Storage) Load(name string) (err error)</pre>
 <pre data-example="storage.Storage.Verify">// Verify checks the whole storage and returns an error wrapping ErrCorrupt
 // (ErrChecksum for a checksum mismatch) describing the first problem found.
 //
-// For a file loaded since version 2 it first compares the xxh3 checksum of the
-// file with the one in its footer. It then checks every internal reference: doc
-// ids and tokens fit their buffers, tokens are strictly sorted, every token's
-// frequencies and posting list are in range and agree with each other, every
-// document index is below the document count, and the position blocks account
-// for every position, with the ones of a token in a document ascending.
+// For a storage loaded from a file it first compares the xxh3 checksum of the
+// file with the one in its footer. It then checks every internal reference:
+// tokens fit their buffers and are strictly sorted, every token's frequencies and
+// posting list are in range and agree with each other, every document index is
+// below the document count, and the position blocks account for every position,
+// with the ones of a token in a document ascending.
 //
 // Verify reads every byte of the index, so it costs a full pass over the
 // file. Load does not call it. Run it after copying an index from another
@@ -154,11 +133,9 @@ func (s *Storage) Close() (err error)</pre>
 // keep the order they are passed in; a document's position is its internal
 // index.
 //
-// It returns ErrValueTooLong if a document id is longer than MaxRawValueSize
-// bytes (cut short, two of them could become the same one), and
-// ErrTooManyDocuments past the uint32 document limit. If building fails the
-// storage is left unchanged. A token that long is cut to its first
-// MaxRawValueSize bytes, which are the only thing that finds it.
+// It returns ErrTooManyDocuments past the uint32 document limit. If building
+// fails the storage is left unchanged. A token longer than MaxRawValueSize is cut
+// to its first MaxRawValueSize bytes, which are the only thing that finds it.
 //
 // If the storage was loaded from a file it is closed only once the new
 // storage is built, so docs may safely point into the old mapping (for
@@ -247,6 +224,22 @@ func (t *FieldsTable) SortedFields() []uint64</pre>
 	Value RawValue
 }</pre>
 <p>A term of a field. <code>FrequencyCount</code> is how many documents have it.</p>
+<pre data-example="storage.RawValue">type RawValue struct {
+	Size uint64
+	Data [MaxRawValueSize]byte
+}</pre>
+<pre data-example="storage.RawValueFrom">// RawValueFrom copies b into a RawValue. Only the first MaxRawValueSize bytes
+// fit; Size keeps the original length so a longer value can be detected with
+// Truncated.
+func RawValueFrom[T ~string | ~[]byte](b T) (v RawValue)</pre>
+<pre data-example="storage.RawValue.Bytes">func (v *RawValue) Bytes() (b []byte)</pre>
+<pre data-example="storage.RawValue.Truncated">// Truncated reports whether the value was longer than MaxRawValueSize and so
+// lost bytes when it was stored.
+func (v *RawValue) Truncated() bool</pre>
+<pre data-example="storage.RawValue.UnsafeString">func (v *RawValue) UnsafeString() (s string)</pre>
+<p>The same bytes as a string, without copying them.</p>
+<pre data-example="storage.RawValue.Hash">func (v *RawValue) Hash() (hash uint64)</pre>
+<pre data-example="storage.MaxRawValueSize">const MaxRawValueSize = 128</pre>
 <pre data-example="storage.Tokens">type Tokens []Token</pre>
 <p>The terms of a field, sorted by their bytes.</p>
 <pre data-example="storage.Tokens.GetString">func (s *Tokens) GetString(ss string) (token *Token, found bool)</pre>
@@ -386,23 +379,16 @@ func (m *Merger) Merge(name string, a, b *Storage) (err error)</pre>
 
 <h2 id="file" data-index="Header; Footer; PositionBlock">The file</h2>
 <p>The structures of the file, as they are on disk. <a href="file-format.html">File format</a> puts them in their place.</p>
-<pre data-example="storage.VersionV1">const (
-	// Original format: no footer, no checksum.
-	VersionV1 uint16 = iota
-	// Adds a Footer with an xxh3 checksum of every byte before it.
-	VersionV2
-	// Adds where every token occurs: the number of positions (8B) after the
-	// Header, and the position blocks, positions and offsets tables after the
-	// token frequencies.
-	VersionV3
-)</pre>
-<pre data-example="storage.CurrentVersion">// Newest version SaveTo and Merge write. They only write it for a storage with
-// positions: without any, the file is still a VersionV2 one, which older
-// releases read. Load accepts every version up to this one.
-const CurrentVersion = VersionV3</pre>
+<pre data-example="storage.VersionV4">// First version whose document ids are UUIDs. The files of textiplex v2.0 and older,
+// which have a 0, a 1 or a 2 here, had text of up to 128 bytes instead. A text does
+// not say which UUID it is, so those files cannot be read anymore.
+const VersionV4 uint16 = 4</pre>
+<pre data-example="storage.CurrentVersion">// Newest version SaveTo and Merge write. Load accepts every version from VersionV4
+// up to this one.
+const CurrentVersion = VersionV4</pre>
 <pre data-example="storage.MagicNumber">const MagicNumber uint64 = 0x7E7127E9</pre>
-<pre data-example="storage.FooterMagic">// Marks the end of a complete file since VersionV2. A file without it was
-// truncated or never finished writing.
+<pre data-example="storage.FooterMagic">// Marks the end of a complete file. A file without it was truncated or never
+// finished writing.
 const FooterMagic uint64 = 0x7E7127E9F007E2</pre>
 <pre data-example="storage.Header">type Header struct {
 	Magic   uint64
@@ -414,6 +400,8 @@ const FooterMagic uint64 = 0x7E7127E9F007E2</pre>
 	TotalPostingLists         uint64
 	TotalPostingListsDataSize uint64
 	TotalTokenFrequencies     uint64
+	// Without any, the file does not have their three tables
+	TotalPositions uint64
 }</pre>
 <pre data-example="storage.FieldHeader">type FieldHeader struct {
 	// xxh3 hashed representation of the field string
@@ -449,7 +437,7 @@ type PositionBlock struct {
 }</pre>
 <pre data-example="storage.FrequenciesPerBlock">// Token frequencies located by one PositionBlock
 const FrequenciesPerBlock = 64</pre>
-<pre data-example="storage.Footer">// Footer is the last FooterSize bytes of a file since VersionV2.
+<pre data-example="storage.Footer">// Footer is the last FooterSize bytes of a file.
 type Footer struct {
 	// xxh3 of every byte of the file before the footer
 	Checksum uint64
@@ -473,18 +461,17 @@ func IsTemporaryFile(name, final string) bool</pre>
 	// The file is not a textiplex index or is damaged. Every Load and Verify
 	// error caused by the file's contents wraps it.
 	ErrCorrupt = errors.New("storage: corrupt index")
-	// The file was written by a newer version of textiplex.
+	// The file was written by a newer version of textiplex, or by one from before
+	// VersionV4, whose document ids were not UUIDs.
 	ErrUnsupportedVersion = errors.New("storage: unsupported index version")
 	// The file's contents do not match the checksum in its footer.
 	ErrChecksum = fmt.Errorf("%w: checksum mismatch", ErrCorrupt)
-	// A document id is longer than MaxRawValueSize bytes. Tokens are cut instead.
-	ErrValueTooLong = errors.New("storage: value longer than MaxRawValueSize bytes")
 	// The positions of a FieldDefinition do not match its tokens.
 	ErrInvalidPositions = errors.New("storage: positions do not match the tokens of the field")
 	// More documents than a uint32 internal document index can address.
 	ErrTooManyDocuments = errors.New("storage: more than 4294967295 documents")
 )</pre>
-<p><code>ErrUnsupportedVersion</code>, <code>ErrChecksum</code>, <code>ErrValueTooLong</code>, <code>ErrInvalidPositions</code> and <code>ErrTooManyDocuments</code> are in the same block. <a href="errors.html">Errors</a> explains when each one happens.</p>
+<p><code>ErrUnsupportedVersion</code>, <code>ErrChecksum</code>, <code>ErrInvalidPositions</code> and <code>ErrTooManyDocuments</code> are in the same block. <a href="errors.html">Errors</a> explains when each one happens.</p>
 </main>
 </body>
 </html>

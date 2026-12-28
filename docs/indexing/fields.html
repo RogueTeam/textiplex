@@ -22,12 +22,13 @@ size := fields.TextField(title, tokens, "title", []byte("The Old Kitchen"), en.T
 size += fields.KeywordField(genre, tokens, "genre", []byte("cookbook"))
 size += fields.IntegerField(year, tokens, "year", 1987)
 
-id := storage.DocumentId{Value: storage.RawValueFrom("kitchen")}
+id := uuid.New() // or the one it has in your database
 batch.Insert(id, size, title, genre, year)</pre>
-<p><code>tokens</code> and <code>defs</code> are <a href="batches.html#pools">pools</a> of memory, and <code>batch</code> is the <a href="batches.html">batch</a> the document goes to. Every constructor fills a <code>storage.FieldDefinition</code> and returns the memory it takes, for <code>Insert</code> to add up.</p>
+<p><code>tokens</code> and <code>defs</code> are <a href="batches.html#pools">pools</a> of memory, and <code>batch</code> is the <a href="batches.html">batch</a> the document goes to. <a href="ids.html">The id</a> is what a search returns. Every constructor fills a <code>storage.FieldDefinition</code> and returns the memory it takes, for <code>Insert</code> to add up.</p>
 <details>
 <summary>Imports of the examples on this page</summary>
 <pre data-lang="go">import (
+	"uuid"
 	"github.com/RogueTeam/textiplex/v2"
 	"github.com/RogueTeam/textiplex/v2/fields"
 	"github.com/RogueTeam/textiplex/v2/pool"
@@ -137,7 +138,7 @@ for id, tags := range map[string][]string{
 		size += fields.KeywordField(field, tokens, "tag", []byte(tag))
 		document = append(document, field)
 	}
-	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(id)}, size, document...)
+	batch.Insert(TextID(id), size, document...)
 }
 
 reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("tag"): keyword.Tokenizer})
@@ -148,7 +149,7 @@ show(reader, "tag:linux")</pre>
 <pre data-output="tags">+tag:go +tag:search: post-1
 tag:Linux: post-2
 tag:linux:</pre>
-<p>The document has the terms of all of them. This is how to index tags, categories or the authors of a book.</p>
+<p>The document has the terms of all of them. This is how to index tags, categories or the authors of a book. (<code>TextID</code> makes an id of <a href="ids.html#text">a short text</a>.)</p>
 <p>For text it also works, and the lengths of the texts are added. But a field <a href="positions.html">with positions</a> that is listed twice keeps none, because they would belong to two different texts. Join the texts into one instead, with something between them.</p>
 
 <h2 id="missing" data-index="null; missing values">Fields that a document does not have</h2>

@@ -429,22 +429,18 @@ func (m *Merger) Merge(name string, a, b *Storage) (err error) {
 	defer af.Abort()
 	ctx.DstFile = af.File
 
-	headerSize := int64(HeaderSize)
 	totalPositions := uint64(len(a.Positions)) + uint64(len(b.Positions))
-	if totalPositions > 0 {
-		headerSize += 8 // positions count
-	}
 
 	// Reserve the space for the header and the document ids inmediatly
 	docIdsSize := (int64(DocumentIdSize) * (int64(len(a.DocumentsIds)) + int64(len(b.DocumentsIds))))
-	reserveSize := headerSize + docIdsSize
+	reserveSize := int64(HeaderSize) + docIdsSize
 
 	err = ctx.DstFile.Truncate(reserveSize)
 	if err != nil {
 		return fmt.Errorf("failed to reserve header and document ids: %w", err)
 	}
 	// Seek after the header to write document ids directly
-	_, err = ctx.DstFile.Seek(headerSize, io.SeekStart)
+	_, err = ctx.DstFile.Seek(int64(HeaderSize), io.SeekStart)
 	if err != nil {
 		return fmt.Errorf("failed to seek past the header: %w", err)
 	}
@@ -988,20 +984,13 @@ func (m *Merger) Merge(name string, a, b *Storage) (err error) {
 	// File Header
 	header := Header{
 		Magic:                     MagicNumber,
-		Version:                   VersionV2,
+		Version:                   CurrentVersion,
 		TotalDocuments:            uint32(len(a.DocumentsIds)) + uint32(len(b.DocumentsIds)),
 		FieldCount:                ctx.FieldsOrder.Count(),
 		TotalPostingLists:         ctx.PostingListCursor,
 		TotalPostingListsDataSize: plTotalDataSize,
 		TotalTokenFrequencies:     ctx.FrequenciesCursor,
-	}
-
-	if totalPositions > 0 {
-		header.Version = VersionV3
-		_, err = ctx.DstFile.WriteAt(pointers.UnsafeValueBytes(&totalPositions), int64(HeaderSize))
-		if err != nil {
-			return fmt.Errorf("failed to write positions count: %w", err)
-		}
+		TotalPositions:            totalPositions,
 	}
 
 	_, err = ctx.DstFile.WriteAt(pointers.UnsafeValueBytes(&header), 0)

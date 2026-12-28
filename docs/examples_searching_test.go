@@ -39,7 +39,7 @@ func Example_reader() {
 		return
 	}
 	for id := range ids {
-		fmt.Printf("%s\n", id)
+		fmt.Println(books[id].Name)
 	}
 	// END
 	// Output:
@@ -62,7 +62,7 @@ func Example_paging() {
 		fmt.Printf("page %d:", page+1)
 		shown := 0
 		for id := range ids {
-			fmt.Printf(" %s", id)
+			fmt.Print(" ", books[id].Name)
 			if shown++; shown == pageSize {
 				break
 			}
@@ -103,8 +103,8 @@ func scores(reader *textiplex.Reader, text string) {
 	reader.Searcher.FilterDocuments(&ctx, queries)
 	reader.Searcher.BM25Score(&ctx, queries)
 	for _, score := range reader.Searcher.ResolveScores(&ctx, false) {
-		id := reader.Storage.DocumentsIds[score.Index].Value.Bytes()
-		fmt.Printf("%-8s %.3f\n", id, score.Value)
+		id := reader.Storage.DocumentsIds[score.Index]
+		fmt.Printf("%-8s %.3f\n", books[id].Name, score.Value)
 	}
 }
 
@@ -191,7 +191,7 @@ func Example_compiled() {
 		return
 	}
 	for id := range ids {
-		fmt.Printf("%s\n", id)
+		fmt.Println(books[id].Name)
 	}
 	// END
 	// Output:
@@ -220,7 +220,7 @@ func Example_clauses() {
 		return
 	}
 	for id := range ids {
-		fmt.Printf("%s\n", id)
+		fmt.Println(books[id].Name)
 	}
 	// Output:
 	// atlas
@@ -277,7 +277,7 @@ func Example_collect() {
 		fmt.Println(err)
 		return
 	}
-	all := slices.Collect(ids) // every id is a copy, safe to keep
+	all := slices.Collect(ids) // a []uuid.UUID
 	fmt.Println(len(all), "novels")
 	// END
 	// Output:

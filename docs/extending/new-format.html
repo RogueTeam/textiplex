@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>A new file version - textiplex</title>
-<meta name="description" content="Change what is in the file without breaking anybody&#x27;s index, following the steps that version 3 took to store positions." />
+<meta name="description" content="Change what is in the file without breaking anybody&#x27;s index, step by step, with the positions as the example." />
 <link rel="stylesheet" href="../assets/docs.css" />
 <script src="../assets/nav.js"></script>
 <script src="../assets/docs.js" defer="defer"></script>
@@ -13,7 +13,7 @@
 <header class="top"><a class="home" href="../index.html">textiplex</a></header>
 <main>
 <h1 data-index="file version, adding one; file format, changing it; compatibility, adding a version">A new file version</h1>
-<p class="lead">Files live longer than programs. An index written today has to open in all the releases that come later, so what you add to the format stays forever. This guide follows the last change that was made: positions, which are version 3.</p>
+<p class="lead">Files live longer than programs. An index written today has to open in all the releases that come later, so what you add to the format stays forever. This guide goes through the steps with a real example: the positions, which were added to a format that did not have them.</p>
 
 <h2 id="needed">1. Is it needed?</h2>
 <p>Probably not. Before touching the file:</p>
@@ -34,32 +34,30 @@
 <p>Then write down how much it takes, before writing code. For positions it was 8 bytes for each word of the text, and 16 for each 64 token frequencies. The index of a text becomes from 1.6 to 3 times as large. That number is what made them optional.</p>
 
 <h2 id="version">3. The version</h2>
-<p>Any change, however small, needs a new number. The format changed several times <a href="../reference/file-format.html#versions">before v1.9.0</a> without one, and those files cannot be told from a damaged one.</p>
-<p>In <code>storage/headers.go</code>, a constant at the end, with what it adds:</p>
-<pre data-lang="go">	// Adds where every token occurs: the number of positions (8B) after the
-	// Header, and the position blocks, positions and offsets tables after the
-	// token frequencies.
-	VersionV3
-)
-const CurrentVersion = VersionV3</pre>
+<p>Any change, however small, needs a new number. The format changed several times before v1.9.0 without one, and those files could not be told from a damaged one.</p>
+<p>In <code>storage/headers.go</code>, a constant after <a href="../reference/storage.html#file">the last one</a>, with what it adds:</p>
+<pre data-lang="go">// Adds this, which goes there.
+const VersionV5 uint16 = 5
+const CurrentVersion = VersionV5</pre>
 <p><strong>It is only written when the file has something of it.</strong> In <code>save</code>, and the same in <code>Merge</code>:</p>
-<pre data-lang="go">totalPositions := uint64(len(s.Positions))
-if totalPositions &gt; 0 {
-	header.Version = VersionV3
+<pre data-lang="go">header := Header{Magic: MagicNumber, Version: VersionV4 /* ... */}
+if len(s.NewTable) &gt; 0 {
+	header.Version = VersionV5
 }</pre>
-<p>An index without positions is still a version 2 file, byte for byte. Whoever updates textiplex and does not use the new thing can go back at any time. Whoever does use it gets <code>ErrUnsupportedVersion</code> in the old one, which is a clear error, and not wrong results.</p>
+<p>A file without the new part is still one of version 4, byte for byte. Whoever updates textiplex and does not use the new thing can go back at any time. Whoever does use it gets <code>ErrUnsupportedVersion</code> in the old one, which is a clear error, and not wrong results.</p>
 
 <h2 id="read">4. Read it</h2>
-<p>In <code>mapTables</code>, at its place in the file. The new version goes in the <code>case</code> of the ones with a footer, and then:</p>
-<pre data-lang="go">if header.Version &gt;= VersionV3 {
-	positions, err = mapSlice[uint32](&amp;rest, totalPositions, "positions")
+<p>In <code>mapTables</code>, at its place in the file. The positions are there if the header says that there are any:</p>
+<pre data-lang="go">if header.TotalPositions &gt; 0 {
+	positions, err = mapSlice[uint32](&amp;rest, header.TotalPositions, "positions")
 	if err != nil {
 		return err
 	}
 }</pre>
 <ul>
-<li><code>&gt;=</code>, and not <code>==</code>. Version 4 will have positions too.</li>
 <li><code>mapSlice</code> checks that the table fits in what is left of the file.</li>
+<li><strong>The header cannot grow.</strong> The one of version 4 is followed by the ids. A new number goes right after it, and it is read with <code>mapSlice</code> too, only if <code>header.Version &gt;= VersionV5</code>.</li>
+<li><code>&gt;=</code>, and not <code>==</code>. Version 6 will have it as well.</li>
 <li><strong>Do not go through its content.</strong> Opening an index does not read it.</li>
 </ul>
 
@@ -67,7 +65,7 @@ if totalPositions &gt; 0 {
 <p><code>save</code> writes it at the same place, with <code>pointers.UnsafeSliceBytes</code>. If the new regions are in another order here and in <code>mapTables</code>, the first test will say so.</p>
 
 <h2 id="build">6. Build it</h2>
-<p><code>buildFrom</code> counts first, makes each table with a single allocation, and then fills them in. It also adds the new bytes to <code>s.Size</code>, which is what <a href="../indexing/batches.html"><code>Batch.Full</code></a> and the logs of an application trust.</p>
+<p><code>buildFrom</code> counts first, makes each table with a single allocation, and then fills them in. It also adds the new bytes to <code>s.Size</code>, which is exactly the size of the file. A test checks it.</p>
 <p>It is also the place to reject what is wrong. Everything that comes later believes what is in the tables. Positions that did not match their text would point to the wrong word forever, so there is <code>ErrInvalidPositions</code>.</p>
 
 <h2 id="merge">7. Merge it</h2>
@@ -124,7 +122,7 @@ func (s *Storage) PositionsOf(token *Token, i int) (positions, offsets []uint32)
 <ul>
 <li class="check"><label><input type="checkbox" /> <a href="../maintainers/testing.html#paths">Every path that a file can go through</a>, with random documents, and against their texts.</label></li>
 <li class="check"><label><input type="checkbox" /> Without the new thing, the version is the previous one, and the file is <strong>the same as before, byte for byte</strong>.</label></li>
-<li class="check"><label><input type="checkbox" /> Files of all the previous versions open, search and merge. <code>toV1</code>, in <code>claude/reviews</code>, makes one of version 1 out of another.</label></li>
+<li class="check"><label><input type="checkbox" /> Files of all the previous versions, from 4 on, open, search and merge.</label></li>
 <li class="check"><label><input type="checkbox" /> The last release says <code>ErrUnsupportedVersion</code> when it opens a new file. Do it once by hand.</label></li>
 <li class="check"><label><input type="checkbox" /> Damage each table on purpose: <code>Verify</code> says it, <code>Merge</code> refuses, and nothing panics.</label></li>
 <li class="check"><label><input type="checkbox" /> Add it to <code>fuzzSeedIndex</code>, and let <a href="../maintainers/testing.html#fuzz">the fuzzer</a> run for a good while.</label></li>

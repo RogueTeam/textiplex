@@ -32,9 +32,9 @@ type Server struct {
 		http.Error(w, "the search is not available", http.StatusServiceUnavailable)
 		return
 	}
-	ids := make([]string, 0, pageSize)
+	ids := make([]uuid.UUID, 0, pageSize)
 	for id := range found {
-		if ids = append(ids, string(id)); len(ids) == pageSize {
+		if ids = append(ids, id); len(ids) == pageSize {
 			break
 		}
 	}
@@ -72,17 +72,18 @@ for _, address := range []string{"/search?q=new+york", "/search?q=old+%22kitchen
 	fmt.Print(answer.Code, " ", answer.Body)
 }
 fmt.Println(server.Open("/nowhere") != nil)</pre>
-<pre data-output="service">200 ["harbor","york","letters"]
-200 ["kitchen"]
+<pre data-output="service">200 ["b7d1c0c4-5c0e-4f0a-9a53-2e6f1d8b7c10","3f9a2e77-81b4-4c2d-8e15-6b0c94d2a5f3","5270d9ab-c4e8-4136-8f2c-ab93e74d10f7"]
+200 ["1a64f0d3-9e2b-47c5-bd80-f3817ac5629e"]
 200 []
 true</pre>
-<p><code>SearchBox</code> is <a href="../searching/user-input.html#quote">this function</a>: it makes a valid query of anything.</p>
+<p><code>SearchBox</code> is <a href="../searching/user-input.html#quote">this function</a>: it makes a valid query of anything. <a href="../indexing/ids.html">The ids</a> are text in JSON without doing anything, because it is how the type writes itself.</p>
 <details>
 <summary>Imports of the examples on this page</summary>
 <pre data-lang="go">import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"uuid"
 	"github.com/RogueTeam/textiplex/v2"
 )</pre>
 </details>

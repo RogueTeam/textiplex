@@ -24,6 +24,11 @@
 </ul>
 <p>An earlier version had records of variable size and a tree in memory. It ran out of memory with 5% of Wikipedia. The zeros are nothing for a filesystem that <a href="../operating/memory.html#compression">compresses</a>.</p>
 
+<h2 id="ids" data-index="document ids, inside">Why ids are UUIDs</h2>
+<p><code>uuid.UUID</code> is an array of 16 bytes, so the table of ids is a <code>[]uuid.UUID</code>: the type of the standard library, over the file, without anything in between. A result of a search is one of its elements. It is given by value, so it costs no memory and nobody can change the index through it.</p>
+<p>Until v2.0 an id was a text, with room for 128 bytes and 8 more for its length. For short documents the ids were a good part of the index, and most of it was zeros. Comparing two of them, or copying one, was also more work.</p>
+<p>It has a price: whoever has another kind of key <a href="../indexing/ids.html">has to turn it into a UUID</a>.</p>
+
 <h2 id="mapping" data-index="mapSlice; pointers">From bytes to slices</h2>
 <p>There are two doors between bytes and structures, and nothing else should use <code>unsafe</code> for that:</p>
 <ul>
@@ -93,9 +98,9 @@
 
 <h2 id="versions" data-index="file version, policy">Versions</h2>
 <ul>
-<li><strong>Any change of the format is a new version</strong>, no matter how small. Before v1.9.0 it changed several times and the number did not, so those files look like damaged ones, and nobody can tell why. It should not happen again.</li>
-<li><strong>A version that was released is always read.</strong> <code>mapTables</code> knows all of them.</li>
-<li><strong>A new version is only written when the file uses what it adds.</strong> An index without positions is still of version 2, byte for byte. So updating textiplex does not force anybody to write files that the previous one cannot read.</li>
+<li><strong>Any change of the format is a new version</strong>, no matter how small. Before v1.9.0 it changed several times and the number did not, so those files looked like damaged ones, and nobody could tell why. It should not happen again.</li>
+<li><strong>A version that was released is always read</strong>, from 4 on. <code>mapTables</code> knows all of them. The ones before it had text as ids, which cannot become a UUID, so 4 is a new start.</li>
+<li><strong>A new version is only written when the file uses what it adds.</strong> So updating textiplex does not force anybody to write files that the previous one cannot read.</li>
 <li><strong>An unknown version is an error</strong>, never an attempt.</li>
 </ul>
 <p><a href="../extending/new-format.html">A new file version</a> goes step by step.</p>

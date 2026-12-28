@@ -88,6 +88,7 @@ go test -race ./storage ./query ./dorks .</pre>
 </tbody>
 </table>
 <p><code>testsuite</code> has what most of them need: <code>MakeDoc</code>, <code>MakeField</code> and <code>MakeToken</code> to write documents by hand, <code>RoundTrip</code> to save and load, <code>RunQuery</code> to search. Look there before writing another one.</p>
+<p>A test tells its documents apart by a name. <code>MakeId</code> puts it in the bytes of an id, up to 16, and <code>IdName</code> reads it back. When something fails you see <code>doc-long</code>, and not a random UUID.</p>
 
 <h2 id="oracles" data-index="oracles; model-based tests">Compare with something simpler</h2>
 <p>The best tests here have two ways of getting the answer: the real one, and one so simple that it cannot be wrong. For phrases, the simple one tries every combination of positions. For an index, it is a map from each term to its documents.</p>

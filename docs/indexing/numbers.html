@@ -20,7 +20,7 @@ batch := fields.NewBatch(3)
 for city, degrees := range map[string]int{"Oslo": -7, "Bogota": 14, "Dubai": 38} {
 	field := defs.Get()
 	size := fields.IntegerField(field, tokens, "degrees", degrees)
-	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(city)}, size, field)
+	batch.Insert(TextID(city), size, field)
 }
 
 reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("degrees"): integer.Tokenizer})
@@ -31,6 +31,7 @@ show(reader, "+degrees:&gt;=0 +degrees:&lt;30")</pre>
 <pre data-output="numbers">degrees:14: Bogota
 degrees:&lt;"-5": Oslo
 +degrees:&gt;=0 +degrees:&lt;30: Bogota</pre>
+<p><code>TextID</code> makes an id of <a href="ids.html#text">a short text</a>, here the name of the city.</p>
 
 <h2 id="which">Which constructor</h2>
 <table>

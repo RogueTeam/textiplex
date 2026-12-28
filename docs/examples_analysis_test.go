@@ -55,7 +55,7 @@ func Example_timestamps() {
 	for id, hour := range map[string]int{"morning": 9, "afternoon": 16} {
 		field := defs.Get()
 		size := fields.TimeField(field, tokens, "at", time.Date(2024, 5, 1, hour, 30, 0, 0, time.UTC))
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(id)}, size, field)
+		batch.Insert(TextID(id), size, field)
 	}
 	reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("at"): Timestamps})
 	defer reader.Close()

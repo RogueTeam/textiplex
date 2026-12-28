@@ -114,9 +114,9 @@ if !found {
 	return
 }
 for i, frequency := range index.FrequenciesOf(token) {
-	id := index.DocumentsIds[frequency.DocumentIndex].Value.Bytes()
+	id := index.DocumentsIds[frequency.DocumentIndex]
 	positions, offsets := index.PositionsOf(token, i)
-	fmt.Printf("%s: %d times, tokens %v, bytes %v\n", id, frequency.Frequency, positions, offsets)
+	fmt.Printf("%s: %d times, tokens %v, bytes %v\n", IDText(id), frequency.Frequency, positions, offsets)
 }
 // END</pre>
 <pre data-output="positions">cities: 2 times, tokens [0 4], bytes [0 17]</pre>
@@ -128,13 +128,13 @@ for i, frequency := range index.FrequenciesOf(token) {
 	"github.com/zeebo/xxh3"
 )</pre>
 </details>
+<p><code>IDText</code> reads <a href="ids.html#text">the text</a> that the id of this document has inside.</p>
 
 <h2 id="rules">Rules</h2>
 <ul>
 <li><strong>You can enable them on an existing index.</strong> New documents get them and the old ones do not. Both are found as always, and the ones without positions get no points for phrases. To have them everywhere, index the old documents again.</li>
 <li><strong>A field listed twice in a document keeps none</strong>, as there would be two texts. Join the texts first.</li>
 <li><strong>A tokenizer of your own has to set <code>Offset</code></strong> if you want to highlight. Phrases do not need it. The ones of textiplex do it already.</li>
-<li><strong>An index with positions cannot be opened by v1.</strong> Without them, it can.</li>
 </ul>
 
 <h2 id="cost" data-index="positions, cost of">What they cost</h2>
@@ -151,32 +151,32 @@ for i, frequency := range index.FrequenciesOf(token) {
 <tbody>
 <tr>
 <td>20,000 generated texts of 300 words</td>
-<td>48.8 MB</td>
-<td>95.6 MB</td>
+<td>46.5 MB</td>
+<td>93.3 MB</td>
 <td>2.0 times</td>
 </tr>
 <tr>
 <td>14,826 pages of technical documentation, no stop words</td>
-<td>33.5 MB</td>
-<td>80.3 MB</td>
-<td>2.4 times</td>
+<td>33.3 MB</td>
+<td>82.4 MB</td>
+<td>2.5 times</td>
 </tr>
 <tr>
 <td>The same pages, with stop words</td>
-<td>37.9 MB</td>
-<td>104.4 MB</td>
+<td>38.0 MB</td>
+<td>107.7 MB</td>
 <td>2.8 times</td>
 </tr>
 <tr>
 <td>100,000 articles of Wikipedia, no stop words</td>
-<td>255.7 MB</td>
-<td>402.9 MB</td>
+<td>243.7 MB</td>
+<td>390.8 MB</td>
 <td>1.6 times</td>
 </tr>
 </tbody>
 </table>
 <p>On a compressed filesystem the difference is larger in proportion, because positions compress worse than the rest: zstd halves them.</p>
-<p>Indexing the texts of the first row takes 7% more time and 20% more memory, and the ones of the last row 16% and 24%. In searches, only quoted values pay for them: from 16% more time to 4 times as long, when the words are in every document. The pages with positions stay on disk until a phrase needs them. The <a href="https://github.com/RogueTeam/textiplex#positions">README</a> has each measurement.</p>
+<p>Indexing the texts of the first row takes 11% more time and 28% more memory, and the ones of the last row 16% and 33%. In searches, only quoted values pay for them: from 20% more time to 4 times as long, when the words are in every document. The pages with positions stay on disk until a phrase needs them. The <a href="https://github.com/RogueTeam/textiplex#positions">README</a> has each measurement.</p>
 </main>
 </body>
 </html>

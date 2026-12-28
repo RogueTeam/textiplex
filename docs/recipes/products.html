@@ -17,11 +17,12 @@
 
 <h2 id="index">Index the products</h2>
 <pre data-example="Product">type Product struct {
-	ID, Name, Description string
-	Brand                 string
-	Categories            []string
-	Price                 int // in cents
-	InStock               bool
+	ID                uuid.UUID
+	Name, Description string
+	Brand             string
+	Categories        []string
+	Price             int // in cents
+	InStock           bool
 }</pre>
 <pre data-example="func:indexProducts">// indexProducts writes the catalog as a new index in directory.
 func indexProducts(directory string, products []Product) (err error) {
@@ -44,7 +45,7 @@ func indexProducts(directory string, products []Product) (err error) {
 			size += fields.KeywordField(field, tokens, "category", []byte(category))
 			document = append(document, field)
 		}
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(product.ID)}, size, document...)
+		batch.Insert(product.ID, size, document...)
 	}
 	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: os.TempDir()}
 	if err = writer.Batch(batch); err != nil {
@@ -75,7 +76,7 @@ type ProductSearch struct {
 	ByPrice   bool
 	Skip, Max int
 }</pre>
-<pre data-example="func:Run">func (s ProductSearch) Run(reader *textiplex.Reader) (ids []string, err error) {
+<pre data-example="func:Run">func (s ProductSearch) Run(reader *textiplex.Reader) (ids []uuid.UUID, err error) {
 	// Conditions do not count for the order: their weight is zero
 	conditions := []string{"+stock:true;0"}
 	if s.Brand != "" {
@@ -103,7 +104,7 @@ type ProductSearch struct {
 		return nil, err
 	}
 	for id := range found {
-		if ids = append(ids, string(id)); len(ids) == s.Max {
+		if ids = append(ids, id); len(ids) == s.Max {
 			break
 		}
 	}
@@ -116,14 +117,21 @@ type ProductSearch struct {
 	{Text: "light", Brand: "Kaza", Max: 1},
 } {
 	ids, err := search.Run(&amp;reader)
-	fmt.Println(ids, err)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, id := range ids {
+		fmt.Print(catalog[id].Name, ". ") // from the database of the shop
+	}
+	fmt.Println()
 }
 // END</pre>
-<pre data-output="products">[chair-1 table-1 chair-2] &lt;nil&gt;
-[chair-2] &lt;nil&gt;
-[chair-1 table-1] &lt;nil&gt;
-[chair-2] &lt;nil&gt;</pre>
-<p>The second search shows how the parts work together:</p>
+<pre data-output="products">Oak dining chair. Oak dining table. Folding chair.
+Folding chair.
+Oak dining chair. Oak dining table.
+Folding chair.</pre>
+<p><code>catalog</code> has the products by <a href="../indexing/ids.html">their id</a>, like the database of the shop. The second search shows how the parts work together:</p>
 <pre data-lang="text">+stock:true;0 +price:&lt;=10000;0 &amp;&amp; name:"chair";3 description:"chair"</pre>
 <ul>
 <li>Before <code>&amp;&amp;</code>, what the product must meet. A <a href="../searching/ranges.html#filters">weight of zero</a> keeps it out of the ranking.</li>
@@ -149,6 +157,7 @@ type ProductSearch struct {
 	"os"
 	"strconv"
 	"strings"
+	"uuid"
 	"github.com/RogueTeam/textiplex/v2"
 	"github.com/RogueTeam/textiplex/v2/fields"
 	"github.com/RogueTeam/textiplex/v2/pool"

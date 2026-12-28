@@ -15,6 +15,7 @@ window.docsNav = [
 	]},
 	{"Title": "Indexing", "Pages": [
 		["indexing/fields.html", "Fields"],
+		["indexing/ids.html", "Document ids"],
 		["indexing/text.html", "Text"],
 		["indexing/keywords.html", "Keywords"],
 		["indexing/numbers.html", "Numbers"],

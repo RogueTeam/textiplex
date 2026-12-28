@@ -90,7 +90,7 @@ func TestMergeDocIDs(t *testing.T) {
 		return
 	}
 	for i, want := range wantIDs {
-		assertions.Equal(want, merged.DocumentsIds[i].Value.UnsafeString(), "doc id at %d", i)
+		assertions.Equal(want, testsuite.IdName(merged.DocumentsIds[i]), "doc id at %d", i)
 	}
 }
 

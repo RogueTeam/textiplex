@@ -1,13 +1,13 @@
 package textiplex
 
 import (
-	"bytes"
 	"fmt"
 	"iter"
 	"path"
 	"sort"
 	"strings"
 	"sync"
+	"uuid"
 
 	"github.com/RogueTeam/textiplex/v2/dorks"
 	"github.com/RogueTeam/textiplex/v2/query"
@@ -58,7 +58,7 @@ const SortFieldBM25 SortField = 0
 // Same syntax from LUCENE and Bluge's query_str. Check dorks package for more details
 // Sort field is 0 (SortFieldBM25) when the sorting should be made by the bm25 engine
 // otherwise, caller should compute xxh3.Hash("FIELD_NAME") in order to sort by a specific field.
-func (r *Reader) QueryString(skip uint, field SortField, reverse bool, qstr string) (docIds iter.Seq[[]byte], err error) {
+func (r *Reader) QueryString(skip uint, field SortField, reverse bool, qstr string) (docIds iter.Seq[uuid.UUID], err error) {
 	dork, err := dorks.Parse(strings.NewReader(qstr))
 	if err != nil {
 		return nil, fmt.Errorf("failed to compile query string: %w", err)
@@ -71,9 +71,9 @@ func (r *Reader) QueryString(skip uint, field SortField, reverse bool, qstr stri
 
 	if strings.Contains(qstr, watermark.CheckString) {
 		oldDocIds := docIds
-		docIds = func(yield func([]byte) bool) {
+		docIds = func(yield func(uuid.UUID) bool) {
 			// Inject watermark
-			if !yield([]byte(watermark.WatermarkId)) {
+			if !yield(watermark.WatermarkId) {
 				return
 			}
 
@@ -88,16 +88,15 @@ func (r *Reader) QueryString(skip uint, field SortField, reverse bool, qstr stri
 }
 
 // Query scores q and returns the matching document ids, best first. The
-// sequence is lazy. Each yielded id is a copy the caller may keep. If the
-// reader is closed or reset while the sequence is being consumed, the
-// sequence stops early.
+// sequence is lazy. If the reader is closed or reset while it is being consumed,
+// it stops early.
 //
 // Every document that matches q is returned, whatever the sort: sorting does
 // not filter. Documents the ranking gives no score (no value in the sort
 // field, or a BM25 score of 0 such as a Must boosted ";0" alone gives) come
 // after the ranked ones in both directions; reverse inverts the order of the
 // ranked documents only. skip counts from the start of the resulting sequence.
-func (r *Reader) Query(skip uint, field SortField, reverse bool, qs []*query.SimpleQuery) (docIds iter.Seq[[]byte], err error) {
+func (r *Reader) Query(skip uint, field SortField, reverse bool, qs []*query.SimpleQuery) (docIds iter.Seq[uuid.UUID], err error) {
 	r.mu.RLock()
 	configured := r.Searcher != nil
 	r.mu.RUnlock()
@@ -105,7 +104,7 @@ func (r *Reader) Query(skip uint, field SortField, reverse bool, qs []*query.Sim
 		return nil, fmt.Errorf("no searcher is configured, make sure to use reset to build the reader")
 	}
 
-	docIds = func(yield func([]byte) bool) {
+	docIds = func(yield func(uuid.UUID) bool) {
 		scores, generation, ok := r.score(field, qs)
 		if !ok {
 			return
@@ -121,9 +120,8 @@ func (r *Reader) Query(skip uint, field SortField, reverse bool, qs []*query.Sim
 			if reverse && position < ranked {
 				index = ranked - 1 - position
 			}
-			// Copy the id out of the mapping under the lock and yield the copy
-			// without it, so the consumer can keep the id and may call Close or
-			// Reset from inside the loop.
+			// Read the id under the lock and yield it without it, so the consumer
+			// may call Close or Reset from inside the loop.
 			id, ok := r.documentId(generation, scores[index].Index)
 			if !ok || !yield(id) {
 				return
@@ -153,19 +151,19 @@ func (r *Reader) score(field SortField, qs []*query.SimpleQuery) (scores []query
 	return r.Searcher.ResolveScores(&ctx, false), r.generation, true
 }
 
-// documentId copies a document id out of the mapping, unless the index the
-// scores came from has since been closed or replaced.
-func (r *Reader) documentId(generation uint64, index uint32) (id []byte, ok bool) {
+// documentId reads a document id from the mapping, unless the index the scores
+// came from has since been closed or replaced.
+func (r *Reader) documentId(generation uint64, index uint32) (id uuid.UUID, ok bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if r.generation != generation || uint64(index) >= uint64(len(r.Storage.DocumentsIds)) {
-		return nil, false
+		return uuid.Nil(), false
 	}
-	return bytes.Clone(r.Storage.DocumentsIds[index].Value.Bytes()), true
+	return r.Storage.DocumentsIds[index], true
 }
 
-// Close releases the index. It waits for queries that are scoring or copying
-// ids; iterators still being consumed stop early.
+// Close releases the index. It waits for queries that are scoring or reading an
+// id; iterators still being consumed stop early.
 func (r *Reader) Close() (err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

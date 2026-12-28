@@ -103,20 +103,19 @@ func (r *Reader) Reset(dir string) (err error)</pre>
 <pre data-example="textiplex.Reader.QueryString">// Same syntax from LUCENE and Bluge's query_str. Check dorks package for more details
 // Sort field is 0 (SortFieldBM25) when the sorting should be made by the bm25 engine
 // otherwise, caller should compute xxh3.Hash("FIELD_NAME") in order to sort by a specific field.
-func (r *Reader) QueryString(skip uint, field SortField, reverse bool, qstr string) (docIds iter.Seq[[]byte], err error)</pre>
+func (r *Reader) QueryString(skip uint, field SortField, reverse bool, qstr string) (docIds iter.Seq[uuid.UUID], err error)</pre>
 <pre data-example="textiplex.Reader.Query">// Query scores q and returns the matching document ids, best first. The
-// sequence is lazy. Each yielded id is a copy the caller may keep. If the
-// reader is closed or reset while the sequence is being consumed, the
-// sequence stops early.
+// sequence is lazy. If the reader is closed or reset while it is being consumed,
+// it stops early.
 //
 // Every document that matches q is returned, whatever the sort: sorting does
 // not filter. Documents the ranking gives no score (no value in the sort
 // field, or a BM25 score of 0 such as a Must boosted ";0" alone gives) come
 // after the ranked ones in both directions; reverse inverts the order of the
 // ranked documents only. skip counts from the start of the resulting sequence.
-func (r *Reader) Query(skip uint, field SortField, reverse bool, qs []*query.SimpleQuery) (docIds iter.Seq[[]byte], err error)</pre>
-<pre data-example="textiplex.Reader.Close">// Close releases the index. It waits for queries that are scoring or copying
-// ids; iterators still being consumed stop early.
+func (r *Reader) Query(skip uint, field SortField, reverse bool, qs []*query.SimpleQuery) (docIds iter.Seq[uuid.UUID], err error)</pre>
+<pre data-example="textiplex.Reader.Close">// Close releases the index. It waits for queries that are scoring or reading an
+// id; iterators still being consumed stop early.
 func (r *Reader) Close() (err error)</pre>
 
 <h2 id="sortfield" data-index="SortField, reference">SortField</h2>

@@ -70,7 +70,7 @@
 <tbody>
 <tr>
 <td>Each document</td>
-<td>136, for its id</td>
+<td>16, for its id</td>
 </tr>
 <tr>
 <td>Each field of each document</td>
@@ -104,20 +104,20 @@
 <tr>
 <td>14,826 pages of technical documentation, without stop words</td>
 <td>62 MB</td>
-<td>33.5 MB</td>
-<td>80.3 MB</td>
+<td>33 MB</td>
+<td>82 MB</td>
 </tr>
 <tr>
 <td>The same pages, with stop words</td>
 <td>62 MB</td>
-<td>37.9 MB</td>
-<td>104.4 MB</td>
+<td>38 MB</td>
+<td>108 MB</td>
 </tr>
 <tr>
 <td>100,000 articles of Wikipedia, without stop words</td>
 <td>168 MB</td>
-<td>256 MB</td>
-<td>403 MB</td>
+<td>244 MB</td>
+<td>391 MB</td>
 </tr>
 </tbody>
 </table>
@@ -128,7 +128,7 @@
 </ul>
 
 <h2 id="compression" data-index="compression; btrfs; zstd">Compression</h2>
-<p>textiplex does not compress, so that it can use the file as it is on disk. A filesystem that compresses does it for you. In btrfs, with zstd, the same documents take:</p>
+<p>textiplex does not compress, so that it can use the file as it is on disk. A filesystem that compresses does it for you. In btrfs, with zstd, the pages with stop words take:</p>
 <table>
 <thead>
 <tr>
@@ -140,13 +140,13 @@
 <tbody>
 <tr>
 <td>Without positions</td>
-<td>37.9 MB</td>
-<td>10.1 MB</td>
+<td>38 MB</td>
+<td>11 MB</td>
 </tr>
 <tr>
 <td>With positions</td>
-<td>104.4 MB</td>
-<td>43.9 MB</td>
+<td>108 MB</td>
+<td>46 MB</td>
 </tr>
 </tbody>
 </table>

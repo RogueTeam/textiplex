@@ -10,6 +10,7 @@ import (
 	"github.com/RogueTeam/textiplex/v2/levenshtein"
 	"github.com/RogueTeam/textiplex/v2/pool"
 	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/testsuite"
 	"github.com/RogueTeam/textiplex/v2/tokenizer"
 	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
 	"github.com/RogueTeam/textiplex/v2/tokenizer/es"
@@ -75,7 +76,7 @@ func openReaderWith(t *testing.T, configure func(*textiplex.Reader), def tokeniz
 			defs = append(defs, field)
 			fieldTokenizers[xxh3.HashString(name)] = integer.Tokenizer
 		}
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(doc.id)}, size, defs...)
+		batch.Insert(testsuite.MakeId(doc.id), size, defs...)
 	}
 	if !assertions.NoError(w.Batch(batch)) || !assertions.NoError(w.Merge()) {
 		t.FailNow()
@@ -103,7 +104,7 @@ func queryIDs(t *testing.T, reader *textiplex.Reader, skip uint, sort textiplex.
 	}
 	ids := []string{}
 	for id := range seq {
-		ids = append(ids, string(id))
+		ids = append(ids, testsuite.IdName(id))
 	}
 	return ids
 }
@@ -438,7 +439,7 @@ func TestReaderMergesSegmentsWithAndWithoutPositions(t *testing.T) {
 			} else {
 				fields.TextFieldWithPositions(field, tokenPool, "body", []byte(doc.text), en.Tokenizer)
 			}
-			batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(doc.id + "-" + string(rune('0'+segment)))}, 0, field)
+			batch.Insert(testsuite.MakeId(doc.id+"-"+string(rune('0'+segment))), 0, field)
 		}
 		assertions.NoError(w.Batch(batch))
 	}
@@ -473,7 +474,7 @@ func TestReaderConcurrentFirstSearches(t *testing.T) {
 			ids, err := reader.QueryString(0, textiplex.SortFieldBM25, false, "fox")
 			if assertions.NoError(err) {
 				for id := range ids {
-					assertions.Equal("fox", string(id))
+					assertions.Equal("fox", testsuite.IdName(id))
 				}
 			}
 		})

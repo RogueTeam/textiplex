@@ -1,5 +1,9 @@
 package storage
 
+import (
+	"uuid"
+)
+
 type TokenDefinition struct {
 	// Normalized token value e.g. "interventoria" not "Interventoría"
 	// The caller is responsible for normalization before insertion
@@ -35,10 +39,9 @@ type FieldPositions struct {
 }
 
 type Document struct {
-	// External document identifier e.g. "CO1.PCCNTR.123456"
+	// External document identifier e.g. its primary key in a database
 	// Must be unique across the index
-	// Will be inserted sorted into DocumentsIds
-	Id DocumentId
+	Id uuid.UUID
 	// Fields present in this document
 	// Fields absent from this slice are treated as empty for this document
 	Fields []*FieldDefinition

@@ -13,6 +13,7 @@ import (
 
 	"github.com/RoaringBitmap/roaring/v2"
 	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/testsuite"
 	"github.com/zeebo/xxh3"
 )
 
@@ -38,7 +39,7 @@ func newTruth() *truth { return &truth{fields: map[uint64]*truthField{}} }
 
 func (t *truth) addDocs(docs []*storage.Document) {
 	for _, doc := range docs {
-		id := string(doc.Id.Value.Bytes())
+		id := testsuite.IdName(doc.Id)
 		t.docs = append(t.docs, id)
 		for _, f := range doc.Fields {
 			tf, ok := t.fields[f.Hash]
@@ -104,7 +105,7 @@ func verify(t *testing.T, label string, s *storage.Storage, tr *truth) {
 	}
 	docIdx := map[string]uint32{}
 	for i := range s.DocumentsIds {
-		got := string(s.DocumentsIds[i].Value.Bytes())
+		got := testsuite.IdName(s.DocumentsIds[i])
 		if got != tr.docs[i] {
 			t.Fatalf("%s: doc[%d] = %q want %q", label, i, got, tr.docs[i])
 		}
@@ -235,7 +236,7 @@ func randToken(r *rand.Rand, vocab []string) string { return vocab[r.Intn(len(vo
 
 func genDocs(r *rand.Rand, prefix string, n int, fieldNames []string, vocab []string) (docs []*storage.Document) {
 	for i := 0; i < n; i++ {
-		doc := &storage.Document{Id: storage.DocumentId{Value: storage.RawValueFrom(fmt.Sprintf("%s-%06d", prefix, i))}}
+		doc := &storage.Document{Id: testsuite.MakeId(fmt.Sprintf("%s-%06d", prefix, i))}
 		nf := 1 + r.Intn(len(fieldNames))
 		perm := r.Perm(len(fieldNames))[:nf]
 		for _, fi := range perm {

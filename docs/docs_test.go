@@ -322,7 +322,7 @@ func fill(source string, code, outputs map[string]string) (filled string, err er
 					results = append(results, "<em>error</em>")
 				} else {
 					for id := range ids {
-						results = append(results, string(id))
+						results = append(results, books[id].Name)
 					}
 				}
 			}

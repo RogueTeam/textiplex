@@ -60,7 +60,7 @@ for worker := range workers {
 		for text := range texts {
 			body := defs.Get()
 			size := fields.TextField(body, tokens, "body", []byte(text), en.Tokenizer)
-			batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(text)}, size, body)
+			batch.Insert(uuid.New(), size, body)
 		}
 		if len(batch.Documents) &gt; 0 {
 			errs[worker] = writer.Batch(batch)
@@ -82,6 +82,7 @@ if err := writer.Merge(); err != nil {
 	"errors"
 	"fmt"
 	"sync"
+	"uuid"
 	"github.com/RogueTeam/textiplex/v2"
 	"github.com/RogueTeam/textiplex/v2/fields"
 	"github.com/RogueTeam/textiplex/v2/pool"
@@ -142,7 +143,7 @@ return reader.Reset(directory) // see the new documents</pre>
 
 <h2 id="failures" data-index="errors, while writing">When something fails</h2>
 <ul>
-<li><strong><code>Batch</code> returns an error</strong> if a document id is longer than 128 bytes, or if it cannot write. The batch is as it was, and there is no segment. You can fix the cause and call it again.</li>
+<li><strong><code>Batch</code> returns an error</strong> if it cannot write. The batch is as it was, and there is no segment. You can fix the cause and call it again.</li>
 <li><strong><code>Merge</code> returns an error</strong> if it cannot read or write. The segments are still there: call it again.</li>
 <li><strong>The process dies</strong>, or the machine does. No document of a <code>Batch</code> that returned is lost, and none is repeated. The next <code>Merge</code> finishes or undoes the one that was interrupted. <a href="../operating/reliability.html">Reliability</a> has the details.</li>
 </ul>

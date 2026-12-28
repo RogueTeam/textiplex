@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
+	"uuid"
 
 	"github.com/RogueTeam/textiplex/v2"
 	"github.com/RogueTeam/textiplex/v2/fields"
@@ -18,16 +20,17 @@ import (
 )
 
 type Person struct {
-	ID, Name, Country string
-	Age               int
+	ID            uuid.UUID
+	Name, Country string
+	Age           int
 }
 
 func main() {
 	people := []Person{
-		{"p1", "Grace Hopper", "USA", 85},
-		{"p2", "Alan Turing", "UK", 41},
-		{"p3", "Grace Murray", "USA", 30},
-		{"p4", "Ada Lovelace", "UK", 36},
+		{uuid.New(), "Grace Hopper", "USA", 85},
+		{uuid.New(), "Alan Turing", "UK", 41},
+		{uuid.New(), "Grace Murray", "USA", 30},
+		{uuid.New(), "Ada Lovelace", "UK", 36},
 	}
 
 	// 1. Two directories: the index, and one for the scratch files of merges
@@ -52,7 +55,7 @@ func main() {
 		size += fields.KeywordField(country, tokens, "country", []byte(person.Country))
 		size += fields.IntegerField(age, tokens, "age", person.Age)
 
-		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(person.ID)}, size, name, country, age)
+		batch.Insert(person.ID, size, name, country, age)
 	}
 
 	// 3. Write the batch as a segment, and merge the segments into one
@@ -77,16 +80,21 @@ func main() {
 	}
 	defer reader.Close()
 
-	// 5. Search. The results are the ids, best first
+	// 5. Search. The results are the ids, best first. Here a map has the rest of the
+	// data, and in your program it is the database
+	byID := make(map[uuid.UUID]Person)
+	for _, person := range people {
+		byID[person.ID] = person
+	}
 	for _, query := range []string{"grace", "+grace +age:>=40", "+country:UK -turing"} {
 		ids, err := reader.QueryString(0, textiplex.SortFieldBM25, false, query)
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Printf("%s:", query)
+		var names []string
 		for id := range ids {
-			fmt.Printf(" %s", id)
+			names = append(names, byID[id].Name)
 		}
-		fmt.Println()
+		fmt.Printf("%s: %s\n", query, strings.Join(names, ", "))
 	}
 }

@@ -105,7 +105,7 @@ func TestReader(t *testing.T) {
 		totalFieldSize += fields.IntegerField(genderField, tokenPool, "gender", person.Gender)
 
 		batch.Insert(
-			storage.DocumentId{Value: storage.RawValueFrom(person.PersonalId)},
+			testsuite.MakeId(person.PersonalId),
 			totalFieldSize,
 			nameField,
 			personalIdField,
@@ -171,8 +171,8 @@ func TestReader(t *testing.T) {
 			}
 
 			var ids = make([]string, 0, len(test.Expect.DocumentIds))
-			for rawDocId := range seq {
-				ids = append(ids, string(rawDocId))
+			for docId := range seq {
+				ids = append(ids, testsuite.IdName(docId))
 			}
 			if !assertions.Equal(test.Expect.DocumentIds, ids, "expecting other ids") {
 				return
@@ -208,7 +208,7 @@ func TestReaderUnsignedIntegerField(t *testing.T) {
 		for _, file := range files {
 			sizeField := fieldPool.Get()
 			totalFieldSize := fields.UnsignedIntegerField(sizeField, tokenPool, "size", file.Size)
-			batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(file.Id)}, totalFieldSize, sizeField)
+			batch.Insert(testsuite.MakeId(file.Id), totalFieldSize, sizeField)
 		}
 		if !assertions.NoError(w.Batch(batch), "failed to insert batch") {
 			return
@@ -255,8 +255,8 @@ func TestReaderUnsignedIntegerField(t *testing.T) {
 			}
 
 			var ids []string
-			for rawDocId := range seq {
-				ids = append(ids, string(rawDocId))
+			for docId := range seq {
+				ids = append(ids, testsuite.IdName(docId))
 			}
 			assertions.Equal(test.Want, ids)
 		})

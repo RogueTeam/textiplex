@@ -89,8 +89,8 @@ true true</pre>
 <p>There is nothing to repair. Go back to a copy, or index the documents again.</p>
 
 <h2 id="versions" data-index="file version; downgrading; ErrUnsupportedVersion">Versions of the file</h2>
-<p>textiplex v2 opens the indexes written by v1.9.0 or newer. The ones from before have to be made again. A merge writes the newest version that the two segments need, so merging an old index updates it.</p>
-<p>An index without positions is a file that v1 can also open. One with them is not: v1 returns <code>storage.ErrUnsupportedVersion</code>. If you may have to go back to v1, do not enable them yet.</p>
+<p>textiplex opens the indexes written by v2.1 or newer. The ones from before have <a href="../start/install.html#from-v2-0">text as ids</a>, and they have to be made again: opening one returns <code>storage.ErrUnsupportedVersion</code>.</p>
+<p>It works in the other direction too. An older release does not open a file of a newer version, and says so with the same error. If you may have to go back, keep a copy of the index that the old release wrote.</p>
 <p><a href="../reference/file-format.html#versions">File format</a> has what is in each version, and which release wrote it.</p>
 <p>A file can be used in any machine with the same order of bytes. Today they are practically all little-endian, and <code>amd64</code> and <code>arm64</code> can share files.</p>
 </main>

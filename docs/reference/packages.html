@@ -39,7 +39,7 @@
 </tr>
 <tr>
 <td><a href="storage.html"><code>textiplex/storage</code></a></td>
-<td>Ids of documents. Also the index itself, for whoever reads it directly</td>
+<td>The descriptions of documents. Also the index itself, for whoever reads it directly</td>
 </tr>
 <tr>
 <td><a href="tokenizer.html"><code>textiplex/tokenizer</code></a></td>
@@ -86,7 +86,8 @@
 <h2 id="stability" data-index="compatibility; versioning">What you can count on</h2>
 <ul>
 <li><strong>Versions follow <a href="https://semver.org">semantic versioning</a>.</strong> What breaks a program goes to another major version, with another import path, as v2 has. <a href="../maintainers/releases.html">Commits and releases</a> says how a change gets its number.</li>
-<li><strong>This version opens the indexes written by any release since v1.9.0.</strong> <a href="file-format.html#versions">File format</a> has the list.</li>
+<li><strong>There is one exception.</strong> v2.1 changed the ids of the documents <a href="../start/install.html#from-v2-0">from text to UUIDs</a>, when very few programs used textiplex.</li>
+<li><strong>This version opens the indexes written by any release since v2.1.</strong> <a href="file-format.html#versions">File format</a> has the list.</li>
 </ul>
 </main>
 </body>

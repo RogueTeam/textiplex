@@ -30,7 +30,7 @@ flush := func() (err error) {
 for id, text := range documents {
 	body := defs.Get()
 	size := fields.TextField(body, tokens, "body", []byte(text), en.Tokenizer)
-	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(fmt.Append(nil, id))}, size, body)
+	batch.Insert(id, size, body)
 
 	if batch.Size &gt;= maxBatchSize {
 		if err := flush(); err != nil {
@@ -54,7 +54,7 @@ if err := flush(); err != nil {
 	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
 )</pre>
 </details>
-<p><code>batch.Insert</code> takes the id of the document, the memory of its fields and the fields. <code>Reset</code> empties the batch for the next documents, once <code>writer.Batch</code> has returned.</p>
+<p><code>batch.Insert</code> takes <a href="ids.html">the id</a> of the document, the memory of its fields and the fields. <code>Reset</code> empties the batch for the next documents, once <code>writer.Batch</code> has returned.</p>
 
 <h2 id="size" data-index="memory, while indexing">How big</h2>
 <p><code>batch.Size</code> adds up what the documents take. Write the batch when it goes over the limit you choose:</p>

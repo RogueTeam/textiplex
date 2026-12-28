@@ -1,7 +1,10 @@
 package testsuite
 
 import (
+	"bytes"
+	"fmt"
 	"testing"
+	"uuid"
 
 	"github.com/RogueTeam/textiplex/v2/storage"
 	"github.com/stretchr/testify/assert"
@@ -19,11 +22,25 @@ func MakeField(hash uint64, length uint32, tokens ...*storage.TokenDefinition) *
 	return &storage.FieldDefinition{Hash: hash, Length: length, Tokens: tokens}
 }
 
-// MakeDoc creates a Document with the given external ID and field definitions.
-// The ID must be unique across the index and will be sorted alphabetically
-// during BuildFrom / BuildFrom.
-func MakeDoc[T ~string | ~[]byte](id T, fields ...*storage.FieldDefinition) *storage.Document {
-	return &storage.Document{Id: storage.DocumentId{Value: storage.RawValueFrom(id)}, Fields: fields}
+// MakeId creates an id whose bytes are a name, so that a test can tell its
+// documents apart by something easier to read than a random UUID. See IdName.
+func MakeId[T ~string | ~[]byte](name T) (id uuid.UUID) {
+	if len(name) > len(id) {
+		panic(fmt.Sprintf("%q has more bytes than an id", name))
+	}
+	copy(id[:], name)
+	return id
+}
+
+// IdName returns the name that MakeId created the id from.
+func IdName(id uuid.UUID) (name string) {
+	return string(bytes.TrimRight(id[:], "\x00"))
+}
+
+// MakeDoc creates a Document with the id of the given name (see MakeId), which must
+// be unique across the index, and field definitions.
+func MakeDoc[T ~string | ~[]byte](name T, fields ...*storage.FieldDefinition) *storage.Document {
+	return &storage.Document{Id: MakeId(name), Fields: fields}
 }
 
 // RoundTrip saves the storage to a buffer and loads it back into a fresh Storage.

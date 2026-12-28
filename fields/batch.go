@@ -1,6 +1,8 @@
 package fields
 
 import (
+	"uuid"
+
 	"github.com/RogueTeam/textiplex/v2/pool"
 	"github.com/RogueTeam/textiplex/v2/storage"
 )
@@ -29,7 +31,7 @@ func (b *Batch) Reset() {
 }
 
 // Inserts a new document into the batch and updates the size of the batch
-func (b *Batch) Insert(id storage.DocumentId, totalFieldsSize uint64, fields ...*storage.FieldDefinition) {
+func (b *Batch) Insert(id uuid.UUID, totalFieldsSize uint64, fields ...*storage.FieldDefinition) {
 	doc := b.DocumentsPool.Get()
 	doc.Id = id
 	doc.Fields = fields

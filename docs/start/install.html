@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Installation - textiplex</title>
-<meta name="description" content="What textiplex needs, how to add it to a program, and how to move from v1." />
+<meta name="description" content="What textiplex needs, how to add it to a program, and how to move from an older version." />
 <link rel="stylesheet" href="../assets/docs.css" />
 <script src="../assets/nav.js"></script>
 <script src="../assets/docs.js" defer="defer"></script>
@@ -30,7 +30,7 @@
 </tr>
 <tr>
 <td><strong>Go 1.27.4 or newer</strong></td>
-<td>The version in <code>go.mod</code>.</td>
+<td>The version in <code>go.mod</code>. The <a href="../indexing/ids.html">ids of the documents</a> use the package <code>uuid</code>, which is new in Go 1.27.</td>
 </tr>
 <tr>
 <td><strong>A 64-bit processor</strong></td>
@@ -52,7 +52,7 @@
 	"github.com/RogueTeam/textiplex/v2"           // Writer and Reader
 	"github.com/RogueTeam/textiplex/v2/fields"    // describe documents
 	"github.com/RogueTeam/textiplex/v2/pool"      // memory for the descriptions
-	"github.com/RogueTeam/textiplex/v2/storage"   // document ids, and the index itself
+	"github.com/RogueTeam/textiplex/v2/storage"   // the descriptions, and the index itself
 	"github.com/RogueTeam/textiplex/v2/tokenizer" // the type of the tokenizers
 	"github.com/RogueTeam/textiplex/v2/tokenizer/en"      // English text
 	"github.com/RogueTeam/textiplex/v2/tokenizer/keyword" // exact values
@@ -60,16 +60,34 @@
 )</pre>
 <p><a href="first-index.html">Your first index</a> puts them together in one program.</p>
 
-<h2 id="from-v1" data-index="v1, moving from; upgrading">Move from v1</h2>
-<p>Only the import path changes. Add <code>/v2</code> to it, everywhere:</p>
+<h2 id="from-v2-0" data-index="v2.0, moving from; upgrading; string ids, moving from">Move from v2.0</h2>
+<p>Since v2.1 the id of a document is a <a href="../indexing/ids.html"><code>uuid.UUID</code></a>. In v2.0 it was a text of up to 128 bytes. An id takes 16 bytes of the index instead of 136, and reading a result does not ask for memory.</p>
+<p>Two things change in a program: what goes in, and what a search returns. In v2.0:</p>
+<pre data-lang="go">batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(key)}, size, name)
+for id := range ids {
+	show(string(id))
+}</pre>
+<p>In v2.1, where <code>key</code> is a <code>uuid.UUID</code>:</p>
+<pre data-lang="go">batch.Insert(key, size, name)
+for id := range ids {
+	show(id)
+}</pre>
+<ul>
+<li><strong>If your keys are not UUIDs</strong>, there is a way for <a href="../indexing/ids.html#numbers">numbers</a> and another for <a href="../indexing/ids.html#text">texts</a>.</li>
+<li><strong>Indexes have to be made again.</strong> Opening one from before returns <code>ErrUnsupportedVersion</code>.</li>
+<li><code>storage.DocumentId</code> and <code>storage.ErrValueTooLong</code> are not there anymore. Neither one has a use now.</li>
+</ul>
+<p>This change breaks programs and did not wait for a v3. It is <a href="../reference/packages.html#stability">the only exception</a>.</p>
+
+<h2 id="from-v1" data-index="v1, moving from">Move from v1</h2>
+<p>Add <code>/v2</code> to the import path, everywhere, and then change the ids as <a href="#from-v2-0">from v2.0</a>:</p>
 <pre data-lang="sh">go get github.com/RogueTeam/textiplex/v2
 grep -rl '"github.com/RogueTeam/textiplex' --include='*.go' . |
     xargs sed -i -E 's#"github.com/RogueTeam/textiplex("|/)#"github.com/RogueTeam/textiplex/v2\1#'
 go mod tidy</pre>
 <ul>
-<li><strong>The API is the same.</strong> What is new, like <code>fields.TextFieldWithPositions</code>, was added next to what there was. The only code that needs a change is one that writes a <code>storage.FieldDefinition</code> or a <code>tokenizer.Token</code> without the names of its members, because each of them has one more.</li>
-<li><strong>Indexes are the same.</strong> v2 opens the ones written by v1.9.0 or newer. It also writes them as v1.12 did, byte for byte, unless a field has <a href="../indexing/positions.html">positions</a>: v1 cannot open those.</li>
-<li><strong>Indexes from before v1.9.0 have to be made again.</strong> The format was different, and they are rejected with <a href="../reference/file-format.html#versions"><code>ErrCorrupt</code></a>.</li>
+<li><strong>The rest of the API is the same.</strong> What is new, like <code>fields.TextFieldWithPositions</code>, was added next to what there was. The only other code that needs a change is one that writes a <code>storage.FieldDefinition</code> or a <code>tokenizer.Token</code> without the names of its members, because each of them has one more.</li>
+<li><strong>Indexes have to be made again</strong>, because of the ids.</li>
 <li><strong>The license is AGPL-3.0.</strong> It is in the <code>LICENSE</code> file of the repository.</li>
 </ul>
 

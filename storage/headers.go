@@ -3,6 +3,7 @@ package storage
 import (
 	"bytes"
 	"unsafe"
+	"uuid"
 
 	"github.com/zeebo/xxh3"
 )
@@ -15,29 +16,22 @@ func MaxPostingListHeadersBatch(l int) (n int) {
 
 const MagicNumber uint64 = 0x7E7127E9
 
-const (
-	// Original format: no footer, no checksum.
-	VersionV1 uint16 = iota
-	// Adds a Footer with an xxh3 checksum of every byte before it.
-	VersionV2
-	// Adds where every token occurs: the number of positions (8B) after the
-	// Header, and the position blocks, positions and offsets tables after the
-	// token frequencies.
-	VersionV3
-)
+// First version whose document ids are UUIDs. The files of textiplex v2.0 and older,
+// which have a 0, a 1 or a 2 here, had text of up to 128 bytes instead. A text does
+// not say which UUID it is, so those files cannot be read anymore.
+const VersionV4 uint16 = 4
 
-// Newest version SaveTo and Merge write. They only write it for a storage with
-// positions: without any, the file is still a VersionV2 one, which older
-// releases read. Load accepts every version up to this one.
-const CurrentVersion = VersionV3
+// Newest version SaveTo and Merge write. Load accepts every version from VersionV4
+// up to this one.
+const CurrentVersion = VersionV4
 
-// Marks the end of a complete file since VersionV2. A file without it was
-// truncated or never finished writing.
+// Marks the end of a complete file. A file without it was truncated or never
+// finished writing.
 const FooterMagic uint64 = 0x7E7127E9F007E2
 
 const FooterSize = unsafe.Sizeof(Footer{})
 
-// Footer is the last FooterSize bytes of a file since VersionV2.
+// Footer is the last FooterSize bytes of a file.
 type Footer struct {
 	// xxh3 of every byte of the file before the footer
 	Checksum uint64
@@ -56,6 +50,8 @@ type Header struct {
 	TotalPostingLists         uint64
 	TotalPostingListsDataSize uint64
 	TotalTokenFrequencies     uint64
+	// Without any, the file does not have their three tables
+	TotalPositions uint64
 }
 
 const FieldHeaderSize = unsafe.Sizeof(FieldHeader{})
@@ -149,7 +145,7 @@ func CompareTokens(a, b Token) (cmp int) {
 
 // RawValueFrom copies b into a RawValue. Only the first MaxRawValueSize bytes
 // fit; Size keeps the original length so a longer value can be detected with
-// Truncated (BuildFrom rejects such document ids, and cuts such tokens).
+// Truncated.
 func RawValueFrom[T ~string | ~[]byte](b T) (v RawValue) {
 	copy(v.Data[:], b)
 	v.Size = uint64(len(b))
@@ -197,11 +193,7 @@ type DocumentLengthEntry struct {
 	Length uint32
 }
 
-type DocumentId struct {
-	Value RawValue
-}
-
-const DocumentIdSize = unsafe.Sizeof(DocumentId{})
+const DocumentIdSize = unsafe.Sizeof(uuid.UUID{})
 
 type DocumentsLengths []DocumentLengthEntry
 

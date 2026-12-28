@@ -18,12 +18,11 @@ var (
 	// The file is not a textiplex index or is damaged. Every Load and Verify
 	// error caused by the file's contents wraps it.
 	ErrCorrupt = errors.New("storage: corrupt index")
-	// The file was written by a newer version of textiplex.
+	// The file was written by a newer version of textiplex, or by one from before
+	// VersionV4, whose document ids were not UUIDs.
 	ErrUnsupportedVersion = errors.New("storage: unsupported index version")
 	// The file's contents do not match the checksum in its footer.
 	ErrChecksum = fmt.Errorf("%w: checksum mismatch", ErrCorrupt)
-	// A document id is longer than MaxRawValueSize bytes. Tokens are cut instead.
-	ErrValueTooLong = errors.New("storage: value longer than MaxRawValueSize bytes")
 	// The positions of a FieldDefinition do not match its tokens.
 	ErrInvalidPositions = errors.New("storage: positions do not match the tokens of the field")
 	// More documents than a uint32 internal document index can address.
@@ -188,7 +187,7 @@ func syncDir(dir string) (err error) {
 func SyncDir(dir string) error { return syncDir(dir) }
 
 // appendFooter checksums everything written to file so far and appends the
-// VersionV2 footer.
+// footer.
 func appendFooter(file *os.File) (err error) {
 	info, err := file.Stat()
 	if err != nil {

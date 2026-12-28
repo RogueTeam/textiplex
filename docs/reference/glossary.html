@@ -26,11 +26,11 @@
 <dt><strong>Clause</strong></dt>
 <dd>A list of conditions of a query with the same role: Musts, Shoulds or MustNots.</dd>
 <dt><strong>Document</strong></dt>
-<dd>An id and a set of <a href="#field">fields</a>. What a search finds.</dd>
+<dd>An <a href="#id">id</a> and a set of <a href="#field">fields</a>. What a search finds.</dd>
 <dt><strong>Dork</strong></dt>
 <dd>In the code, one term of a query string with everything around it: <code>+title:fox;2</code>. The package that reads them is <a href="dorks.html"><code>dorks</code></a>.</dd>
 <dt><strong>Document index</strong>, or number</dt>
-<dd>The place of a document in the index, from 0. It changes when merging, so it never leaves the library: applications use ids.</dd>
+<dd>The place of a document in the index, from 0. It changes when merging, so it never leaves the library: applications use <a href="#id">ids</a>.</dd>
 <dt id="field"><strong>Field</strong></dt>
 <dd>A name and the terms of a value. <a href="../indexing/fields.html">Fields</a>.</dd>
 <dt><strong>Frequency</strong></dt>
@@ -39,6 +39,8 @@
 <dd>A term of a query that also finds the ones that look like it. <a href="../searching/fuzzy.html">Fuzzy terms</a>.</dd>
 <dt><strong>Gap</strong></dt>
 <dd>How many places the words of a phrase are out of position. <a href="../searching/phrases.html#score">Phrases</a>.</dd>
+<dt id="id"><strong>Id</strong></dt>
+<dd>The UUID of a document. It goes in with it, and it is what a search returns. <a href="../indexing/ids.html">Document ids</a>.</dd>
 <dt><strong>IDF</strong>, inverse document frequency</dt>
 <dd>How rare a term is. The first part of BM25.</dd>
 <dt><strong>Index</strong></dt>

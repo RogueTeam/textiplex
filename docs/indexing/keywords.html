@@ -35,7 +35,7 @@ batch := fields.NewBatch(2)
 for _, genre := range []string{"Novel", "NOVEL"} {
 	field := defs.Get()
 	size := fields.KeywordField(field, tokens, "genre", bytes.ToLower([]byte(genre)))
-	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom("a " + genre)}, size, field)
+	batch.Insert(TextID("a "+genre), size, field)
 }
 
 reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("genre"): LowercaseKeyword})

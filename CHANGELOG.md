@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 2.0.0 (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* the module path is now github.com/RogueTeam/textiplex/v2, and the
+license is AGPL-3.0.
+
+### Features
+
+* token positions, and ranking by exact phrase and proximity ([f55feb6](https://github.com/RogueTeam/textiplex/commit/f55feb69afd7b6d02b3ac40d5a8b5fc152fdddae))
+
 ### 1.12.3 (2026-12-26)
 
 

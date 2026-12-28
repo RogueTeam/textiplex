@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 2.0.1 (2026-12-28)
+
+
+### Bug Fixes
+
+* tests on every push, and a comparison with real articles ([49dc2aa](https://github.com/RogueTeam/textiplex/commit/49dc2aa612f63a7242e38042d1a76204c87e262d))
+
 ## 2.0.0 (2026-12-28)
 
 

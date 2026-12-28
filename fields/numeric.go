@@ -1,16 +1,17 @@
 package fields
 
 import (
-	"github.com/RogueTeam/textiplex/constraints"
-	"github.com/RogueTeam/textiplex/numeric"
-	"github.com/RogueTeam/textiplex/pool"
-	"github.com/RogueTeam/textiplex/storage"
+	"github.com/RogueTeam/textiplex/v2/constraints"
+	"github.com/RogueTeam/textiplex/v2/numeric"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
 	"github.com/zeebo/xxh3"
 )
 
 func IntegerField[T constraints.Signed](dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDefinition], name string, v T) (size uint64) {
 	dst.Hash = xxh3.HashString(name)
 	dst.Length = 1
+	dst.Positions = nil
 
 	token := tokPool.Get()
 	token.Frequency = 1
@@ -28,6 +29,7 @@ func IntegerField[T constraints.Signed](dst *storage.FieldDefinition, tokPool *p
 func UnsignedIntegerField[T constraints.Unsigned](dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDefinition], name string, v T) (size uint64) {
 	dst.Hash = xxh3.HashString(name)
 	dst.Length = 1
+	dst.Positions = nil
 
 	token := tokPool.Get()
 	token.Frequency = 1
@@ -42,6 +44,7 @@ func UnsignedIntegerField[T constraints.Unsigned](dst *storage.FieldDefinition, 
 func FloatField[T constraints.Float](dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDefinition], name string, v T) (size uint64) {
 	dst.Hash = xxh3.HashString(name)
 	dst.Length = 1
+	dst.Positions = nil
 
 	token := tokPool.Get()
 	token.Frequency = 1

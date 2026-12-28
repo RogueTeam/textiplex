@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Commits and releases - textiplex</title>
+<meta name="description" content="How a commit message becomes a version and a changelog, the two branches, and what a major version needs." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="releases; commits; versions; changelog">Commits and releases</h1>
+<p class="lead">Nobody writes the version or the changelog by hand. They come from the messages of the commits, so the first word of a message decides what is released.</p>
+
+<h2 id="commits" data-index="commit messages; feat; fix">Commits</h2>
+<pre data-lang="text">feat: sort by several fields
+What changes for whoever uses it, and why. The numbers, if it is about
+speed or memory, and also what got worse.</pre>
+<table>
+<thead>
+<tr>
+<th>It starts with</th>
+<th>Version</th>
+<th>For</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fix:</code></td>
+<td>2.0.<strong>1</strong></td>
+<td>Something that was wrong</td>
+</tr>
+<tr>
+<td><code>feat:</code></td>
+<td>2.<strong>1</strong>.0</td>
+<td>Something new</td>
+</tr>
+<tr>
+<td>Either of them, with a last paragraph <code>BREAKING CHANGE: …</code></td>
+<td><strong>3</strong>.0.0</td>
+<td>Programs have to change</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>One change per commit.</strong> Something wrong that you find on the way is a <code>fix:</code> of its own.</li>
+<li>The first line is what people read in the changelog. Write it for whoever uses the library, not for whoever changes it.</li>
+<li>Do not touch <code>CHANGELOG.md</code>, or the version in <code>package.json</code>. The release does it.</li>
+</ul>
+
+<h2 id="branches" data-index="dev; main">Branches</h2>
+<ol>
+<li>A change goes to <code>dev</code>. A workflow computes the version from the commits since the last one, writes the changelog, and puts the tag.</li>
+<li><code>dev</code> goes to <code>main</code>, with a pull request. Another workflow publishes the release.</li>
+</ol>
+<p>The workflows are in <code>.github/workflows</code>. They use <a href="https://github.com/conventional-changelog/standard-version">standard-version</a>, and to see what it would do:</p>
+<pre data-lang="sh">npx standard-version --dry-run</pre>
+
+<h2 id="major" data-index="major version; v3">A major version</h2>
+<p>In Go, the number of a major version is part of the import path. Besides the paragraph in the message, this has to change, all at once:</p>
+<ul>
+<li class="check"><label><input type="checkbox" /> The <code>module</code> line of <code>go.mod</code>: <code>…/textiplex/v3</code>.</label></li>
+<li class="check"><label><input type="checkbox" /> Every import, in every module: <code>grep -rl 'textiplex/v2' --include='*.go' .</code></label></li>
+<li class="check"><label><input type="checkbox" /> <code>bench/bluge_fork/go.mod</code>, in its <code>require</code> and its <code>replace</code>.</label></li>
+<li class="check"><label><input type="checkbox" /> The README, and the examples of these pages.</label></li>
+<li class="check"><label><input type="checkbox" /> The page about <a href="../start/install.html#from-v1">moving from the previous version</a>.</label></li>
+</ul>
+<p>A release forgets nothing: whoever is in v2 stays there until they change their imports. So a major version is a cost for everybody, and it is worth waiting until there are several reasons.</p>
+<p><strong>A new version of the file is not a major version.</strong> Files of <a href="../reference/file-format.html#versions">the previous ones</a> are still read, so no program has to change.</p>
+
+<h2 id="license" data-index="license; AGPL">License</h2>
+<p>textiplex is under the AGPL-3.0, and what is contributed to it is too.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Highlighting - textiplex</title>
+<meta name="description" content="Mark the words that matched in the text you show, choose the fragment to show, and find documents that have the exact phrase." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="highlighting; snippets; excerpts">Highlighting</h1>
+<p class="lead">A result is easier to judge if you can see why it is there. The text comes from your database, so mark it when you show it.</p>
+
+<h2 id="mark">Mark the words</h2>
+<pre data-example="func:Highlight">// Highlight returns text as HTML, with a &lt;mark&gt; around the words whose terms are
+// in the query. analyze is the tokenizer of the field.
+func Highlight(text string, terms map[string]bool, analyze tokenizer.Tokenizer) (marked string) {
+	var out strings.Builder
+	last := 0
+	for token := range analyze([]byte(text)) {
+		start := int(token.Offset)
+		if !terms[string(token.Value)] || start &lt; last {
+			continue
+		}
+		// The token says where its word starts. It ends with its last letter
+		end := start
+		for end &lt; len(text) {
+			letter, size := utf8.DecodeRuneInString(text[end:])
+			if !unicode.IsLetter(letter) &amp;&amp; !unicode.IsDigit(letter) {
+				break
+			}
+			end += size
+		}
+		out.WriteString(html.EscapeString(text[last:start]))
+		out.WriteString("&lt;mark&gt;" + html.EscapeString(text[start:end]) + "&lt;/mark&gt;")
+		last = end
+	}
+	out.WriteString(html.EscapeString(text[last:]))
+	return out.String()
+}</pre>
+<pre data-example="highlight">// The terms of what was typed, cut like the text
+terms := make(map[string]bool)
+for token := range en.Tokenizer([]byte("harbor light")) {
+	terms[string(token.Value)] = true
+}
+fmt.Println(Highlight("Ferry &lt;pilots&gt; miss the Harbor lights.", terms, en.Tokenizer))</pre>
+<pre data-output="highlight">Ferry &amp;lt;pilots&amp;gt; miss the &lt;mark&gt;Harbor&lt;/mark&gt; &lt;mark&gt;lights&lt;/mark&gt;.</pre>
+<p>It cuts the text again with the tokenizer of the field, and marks the words whose term is in the query. So <em>Harbor</em> and <em>lights</em> are marked for <code>harbor light</code>, as the search found them.</p>
+<ul>
+<li><strong>It works with any text field</strong>, with or without positions.</li>
+<li><strong>It costs what indexing one text does</strong>: microseconds for a paragraph. A page has ten or twenty results.</li>
+<li><strong>The text is escaped</strong>, and only the marks are HTML.</li>
+</ul>
+<p>The terms come from what was typed, not from the complete query. You do not want to mark the word <code>true</code> because of <code>+stock:true</code>.</p>
+
+<h2 id="fragment" data-index="fragments">Choose a fragment</h2>
+<p>For a long text, show the part around the first match. The offset of the token says where it is:</p>
+<pre data-lang="go">for token := range en.Tokenizer(text) {
+	if terms[string(token.Value)] {
+		start := max(0, int(token.Offset)-80)
+		// ... from the next space after start, some 200 characters
+		break
+	}
+}</pre>
+<p>A better fragment has as many different words of the query as possible. Slide a window over the matches and keep the one with the most.</p>
+
+<h2 id="positions">When the text is somewhere else</h2>
+<p>If reading the text is expensive, like a book in another server, the index can tell where the matches are without it. The field needs <a href="../indexing/positions.html#read">positions</a>, and <code>PositionsOf</code> returns the bytes where the words start. With them you can ask only for the fragment.</p>
+
+<h2 id="exact" data-index="exact phrase, only; phrases, filtering by">Only the exact phrase</h2>
+<p><a href="../searching/phrases.html#rank">Phrases</a> put the exact ones first, and do not leave the others out. When you need that, check the positions of the results:</p>
+<pre data-example="func:hasPhrase">// hasPhrase tells whether a document has terms one right after the other. The
+// field needs positions, and document is its place in the index.
+func hasPhrase(index *storage.Storage, field uint64, terms []string, document uint32) (found bool) {
+	vocabulary, found := index.Fields.Map[field]
+	if !found || len(terms) == 0 {
+		return false
+	}
+	var starts []uint32 // where the phrase can still start
+	for place, term := range terms {
+		token, found := vocabulary.Tokens.GetString(term)
+		if !found {
+			return false
+		}
+		i, found := index.FrequenciesOf(token).BinarySearch(document)
+		if !found {
+			return false
+		}
+		positions, _ := index.PositionsOf(token, i)
+		if place == 0 {
+			starts = slices.Clone(positions)
+			continue
+		}
+		starts = slices.DeleteFunc(starts, func(start uint32) bool {
+			_, found := slices.BinarySearch(positions, start+uint32(place))
+			return !found
+		})
+	}
+	return len(starts) &gt; 0
+}</pre>
+<pre data-example="exactPhrase">terms := []string{"harbor", "light"}
+
+var q query.SimpleQuery
+for _, term := range terms {
+	q.Musts.FieldKeyword(summary, []byte(term), 1, 0)
+}
+var ctx query.QueryContext
+queries := []*query.SimpleQuery{&amp;q}
+reader.Searcher.FilterDocuments(&amp;ctx, queries)
+reader.Searcher.BM25Score(&amp;ctx, queries)
+for _, score := range reader.Searcher.ResolveScores(&amp;ctx, false) {
+	if hasPhrase(&amp;reader.Storage, summary, terms, score.Index) {
+		fmt.Printf("%s\n", reader.Storage.DocumentsIds[score.Index].Value.Bytes())
+	}
+}
+// END</pre>
+<pre data-output="exactPhrase">harbor</pre>
+<p><em>Atlas</em> and <em>The Old Kitchen</em> have one of the words, and are not there. The phrase is made of <a href="../searching/queries-in-code.html#clauses">terms</a>: <code>light</code>, not <em>lights</em>.</p>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"html"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+	"github.com/RogueTeam/textiplex/v2/query"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+)</pre>
+</details>
+</main>
+</body>
+</html>

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>English - textiplex</title>
+<meta name="description" content="What en.Tokenizer does to English words, which ones it joins, which ones it misses, and its stop words." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="English; en.Tokenizer; stemming; endings">English</h1>
+<p class="lead"><code>en.Tokenizer</code> puts words in lower case and removes their most common endings, so that <em>runs</em> finds <em>running</em>.</p>
+<table class="tokens" data-tokenizer="en">
+<thead><tr><th>Text</th><th>Notes</th><th>Terms</th></tr></thead>
+<tbody>
+<tr><td><code>Run runs running</code></td><td>The same term</td><td class="result"><code>run</code> <code>run</code> <code>run</code></td></tr>
+<tr><td><code>stop stopped stopping</code></td><td>The double consonant is undone</td><td class="result"><code>stop</code> <code>stop</code> <code>stop</code></td></tr>
+<tr><td><code>fox foxes</code></td><td>Plurals in <em>-es</em></td><td class="result"><code>fox</code> <code>fox</code></td></tr>
+<tr><td><code>class classes</code></td><td><em>-ss</em> is not a plural</td><td class="result"><code>class</code> <code>class</code></td></tr>
+<tr><td><code>quick quickly</code></td><td>Adverbs in <em>-ly</em></td><td class="result"><code>quick</code> <code>quick</code></td></tr>
+</tbody>
+</table>
+
+<h2 id="rules">What it removes</h2>
+<p>The first of these that applies, and only one:</p>
+<table>
+<thead>
+<tr>
+<th>Ending</th>
+<th>Becomes</th>
+<th>In words of</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-sses</code></td>
+<td><code>-ss</code></td>
+<td>5 letters or more</td>
+</tr>
+<tr>
+<td><code>-ies</code></td>
+<td><code>-i</code></td>
+<td>5 or more</td>
+</tr>
+<tr>
+<td><code>-ing</code></td>
+<td>nothing</td>
+<td>5 or more, if a vowel is left</td>
+</tr>
+<tr>
+<td><code>-ed</code></td>
+<td>nothing</td>
+<td>4 or more, if a vowel is left</td>
+</tr>
+<tr>
+<td><code>-ly</code></td>
+<td>nothing</td>
+<td>5 or more</td>
+</tr>
+<tr>
+<td><code>-es</code></td>
+<td>nothing</td>
+<td>4 or more</td>
+</tr>
+<tr>
+<td><code>-ss</code></td>
+<td>stays</td>
+<td>4 or more</td>
+</tr>
+<tr>
+<td><code>-s</code></td>
+<td>nothing</td>
+<td>3 or more</td>
+</tr>
+</tbody>
+</table>
+<p>After <code>-ing</code> and <code>-ed</code>, a double consonant loses one, except <code>l</code>, <code>s</code> and <code>z</code>.</p>
+
+<h2 id="limits" data-index="stemming, limits of">What it does not do</h2>
+<p>It is a short list of rules, made to be fast and to find more rather than less. It does not know English:</p>
+<table class="tokens" data-tokenizer="en">
+<thead><tr><th>Text</th><th>Notes</th><th>Terms</th></tr></thead>
+<tbody>
+<tr><td><code>city cities</code></td><td><em>-ies</em> leaves an <em>i</em>, so they are different</td><td class="result"><code>city</code> <code>citi</code></td></tr>
+<tr><td><code>byte bytes</code></td><td><em>-es</em> takes one letter too many</td><td class="result"><code>byte</code> <code>byt</code></td></tr>
+<tr><td><code>ran better mice</code></td><td>Irregular words stay as they are</td><td class="result"><code>ran</code> <code>better</code> <code>mice</code></td></tr>
+<tr><td><code>news united states</code></td><td>Things that are not plurals lose the <em>s</em> too</td><td class="result"><code>new</code> <code>unit</code> <code>stat</code></td></tr>
+</tbody>
+</table>
+<p>A term does not have to be a word. It only has to be the same on both sides, and nobody sees it. The problem is the first two lines, where two forms of a word become different terms. If words like those matter in your texts:</p>
+<ul>
+<li>Make them equal with <a href="custom.html#synonyms">synonyms</a>: <code>citi</code> and <code>city</code>.</li>
+<li>Or use a complete stemmer, like Snowball, in <a href="custom.html#stemmer">your own tokenizer</a>.</li>
+</ul>
+
+<h2 id="stop-words">Stop words</h2>
+<p><code>en.TokenizerWithoutStopwords</code> also drops about 150 words: articles, prepositions, pronouns, auxiliary verbs and some adverbs.</p>
+<table class="tokens" data-tokenizer="en-stop">
+<thead><tr><th>Text</th><th>Notes</th><th>Terms</th></tr></thead>
+<tbody>
+<tr><td><code>the lights of the harbor</code></td><td></td><td class="result"><code>light</code> <code>harbor</code></td></tr>
+<tr><td><code>what is a clock?</code></td><td></td><td class="result"><code>clock</code></td></tr>
+<tr><td><code>to be or not to be</code></td><td>Nothing is left</td><td class="result"><em>nothing</em></td></tr>
+<tr><td><code>there, where, these, those</code></td><td>Some that you might expect are not in the list</td><td class="result"><code>there</code> <code>where</code> <code>these</code> <code>those</code></td></tr>
+</tbody>
+</table>
+<p>They are compared after removing the endings, which is why <a href="https://github.com/RogueTeam/textiplex/blob/main/tokenizer/en/stopwords.go">the list</a> has things like <code>hi</code> (<em>his</em>) and <code>wa</code> (<em>was</em>). <a href="../indexing/text.html#stop-words">When to use them</a> is in the page about text.</p>
+</main>
+</body>
+</html>

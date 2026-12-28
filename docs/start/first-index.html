@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Your first index - textiplex</title>
+<meta name="description" content="A complete program that indexes four people and searches them, explained step by step." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="quick start; example, complete">Your first index</h1>
+<p class="lead">One file, no setup. It writes an index in a temporary directory, searches it three times and prints the ids of the results.</p>
+<p>Save this as <code>main.go</code> in a new module, and run it:</p>
+<pre data-lang="sh">go mod init example
+go get github.com/RogueTeam/textiplex/v2 github.com/zeebo/xxh3
+go run .</pre>
+<pre data-example="quickstart/main.go">package main
+
+import (
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/integer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/keyword"
+	"github.com/zeebo/xxh3"
+)
+
+type Person struct {
+	ID, Name, Country string
+	Age               int
+}
+
+func main() {
+	people := []Person{
+		{"p1", "Grace Hopper", "USA", 85},
+		{"p2", "Alan Turing", "UK", 41},
+		{"p3", "Grace Murray", "USA", 30},
+		{"p4", "Ada Lovelace", "UK", 36},
+	}
+
+	// 1. Two directories: the index, and one for the scratch files of merges
+	index, err := os.MkdirTemp("", "index")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer os.RemoveAll(index)
+	scratch, err := os.MkdirTemp("", "scratch")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer os.RemoveAll(scratch)
+
+	// 2. Describe every document as a set of fields
+	tokens := pool.New[storage.TokenDefinition](1024)
+	defs := pool.New[storage.FieldDefinition](1024)
+	batch := fields.NewBatch(len(people))
+	for _, person := range people {
+		name, country, age := defs.Get(), defs.Get(), defs.Get()
+		size := fields.TextField(name, tokens, "name", []byte(person.Name), en.Tokenizer)
+		size += fields.KeywordField(country, tokens, "country", []byte(person.Country))
+		size += fields.IntegerField(age, tokens, "age", person.Age)
+
+		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(person.ID)}, size, name, country, age)
+	}
+
+	// 3. Write the batch as a segment, and merge the segments into one
+	writer := textiplex.Writer{Directory: index, TemporaryDirectory: scratch}
+	if err := writer.Batch(batch); err != nil {
+		log.Fatal(err)
+	}
+	if err := writer.Merge(); err != nil {
+		log.Fatal(err)
+	}
+
+	// 4. Open the index, analyzing every field as it was indexed
+	reader := textiplex.Reader{
+		DefaultTokenizer: en.Tokenizer,
+		FieldTokenizers: map[uint64]tokenizer.Tokenizer{
+			xxh3.HashString("country"): keyword.Tokenizer,
+			xxh3.HashString("age"):     integer.Tokenizer,
+		},
+	}
+	if err := reader.Reset(index); err != nil {
+		log.Fatal(err)
+	}
+	defer reader.Close()
+
+	// 5. Search. The results are the ids, best first
+	for _, query := range []string{"grace", "+grace +age:&gt;=40", "+country:UK -turing"} {
+		ids, err := reader.QueryString(0, textiplex.SortFieldBM25, false, query)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("%s:", query)
+		for id := range ids {
+			fmt.Printf(" %s", id)
+		}
+		fmt.Println()
+	}
+}</pre>
+<p>It prints:</p>
+<pre data-lang="text">grace: p1 p3
++grace +age:&gt;=40: p1
++country:UK -turing: p4</pre>
+
+<h2 id="what-each-step-does">What each step does</h2>
+
+<h3 id="1-two-directories">1. Two directories</h3>
+<p>An index lives in a directory of its own. The other one holds scratch files while segments are merged. Both have to exist: the <code>Writer</code> does not create them. Here they are temporary; in a real program the first one is where your index stays.</p>
+
+<h3 id="2-documents-are-sets-of-fields">2. Documents are sets of fields</h3>
+<p>textiplex does not take structs or JSON. You describe a document field by field, choosing for each one how it can be searched:</p>
+<ul>
+<li><code>TextField</code> splits the text into words, so <code>grace</code> finds <code>Grace Hopper</code>.</li>
+<li><code>KeywordField</code> keeps the value whole, so only <code>USA</code> finds <code>USA</code>.</li>
+<li><code>IntegerField</code> stores a number, so you can ask for <code>age:&gt;=40</code> and sort by age.</li>
+</ul>
+<p><a href="../indexing/fields.html">Fields</a> has the complete list.</p>
+<p>The two <em>pools</em> hand out memory for those descriptions in large pages, which is much faster than asking for it field by field. The constructors return how much memory each field takes, and <code>batch.Insert</code> adds it up in <code>batch.Size</code>: that is how you know when a batch is big enough to be written.</p>
+<p>The first argument of <code>Insert</code> is the id of the document. <strong>It is all you get back from a search</strong>, so use whatever finds the document in your own database.</p>
+
+<h3 id="3-a-batch-becomes-a-segment">3. A batch becomes a segment</h3>
+<p><code>writer.Batch</code> writes the documents as one file, a <em>segment</em>. You can call it as many times as you need, also from several goroutines. <code>writer.Merge</code> then turns all the segments into one, which is what a reader opens. Merging a single segment does nothing.</p>
+
+<h3 id="4-the-reader-analyzes-queries-like-the-index">4. The reader analyzes queries like the index</h3>
+<p>A query has to be cut into terms in the same way as the text was. <code>DefaultTokenizer</code> applies to every field, except the ones in <code>FieldTokenizers</code>, known by the hash of their name.</p>
+<aside class="careful">
+<strong>The most common mistake</strong>
+<p>If a field was indexed with <code>KeywordField</code> or <code>IntegerField</code> and is missing in <code>FieldTokenizers</code>, its values are analyzed as English text and nothing matches. There is no error. The <a href="../indexing/fields.html#kinds">tables of tokenizers</a> say which one goes with each kind of field.</p>
+</aside>
+
+<h3 id="5-searching-returns-ids">5. Searching returns ids</h3>
+<p><code>QueryString</code> takes how many results to skip, how to sort them, whether to reverse them, and the query. It returns an iterator: nothing runs until you range over it, and you can stop whenever you have enough results.</p>
+<ul>
+<li><code>grace</code> finds the two Graces.</li>
+<li><code>+grace +age:&gt;=40</code> requires both conditions. The <a href="../searching/query-language.html">query language</a> has the rest of the operators.</li>
+<li><code>+country:UK -turing</code> requires the first condition and excludes the second.</li>
+</ul>
+
+<h2 id="where-to-go-from-here">Where to go from here</h2>
+<ul>
+<li><a href="concepts.html">How it works</a> explains what the index holds, in one page. The rest of the documentation assumes it.</li>
+<li><a href="../indexing/fields.html">Fields</a> and <a href="../indexing/batches.html">Batches</a>, to index your own documents.</li>
+<li><a href="../recipes/service.html">A search service</a>, to put it behind HTTP.</li>
+</ul>
+</main>
+</body>
+</html>

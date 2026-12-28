@@ -4,7 +4,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/RogueTeam/textiplex/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
 )
 
 func Stemmer(raw []byte) ([]byte, bool) {

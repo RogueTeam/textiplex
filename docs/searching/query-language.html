@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Query language - textiplex</title>
+<meta name="description" content="Every operator of the query strings, with what each one finds: words, conditions, fields, quotes, ranges, weights, fuzzy terms and joins." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="query language; query string; operators; dorks">Query language</h1>
+<p class="lead">A query is a list of words, each with an optional operator, field, weight and tolerance to typos. This page has all of it. The results in the tables are the ids of <a href="sample-library.html">the sample library</a>, best first.</p>
+<table>
+<thead>
+<tr>
+<th>You write</th>
+<th>It means</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fox</code></td>
+<td>Better if it has the word</td>
+<td><a href="#words">Words</a></td>
+</tr>
+<tr>
+<td><code>+fox</code></td>
+<td>It must have it</td>
+<td><a href="#conditions">Conditions</a></td>
+</tr>
+<tr>
+<td><code>-fox</code></td>
+<td>It must not have it</td>
+<td><a href="#conditions">Conditions</a></td>
+</tr>
+<tr>
+<td><code>title:fox</code></td>
+<td>In that field</td>
+<td><a href="#fields">Fields</a></td>
+</tr>
+<tr>
+<td><code>"new york"</code></td>
+<td>Both words, better together</td>
+<td><a href="#quotes">Quotes</a></td>
+</tr>
+<tr>
+<td><code>year:&gt;=1990</code></td>
+<td>A range</td>
+<td><a href="#ranges">Ranges</a></td>
+</tr>
+<tr>
+<td><code>fox;3</code></td>
+<td>It counts three times as much</td>
+<td><a href="#weights">Weights</a></td>
+</tr>
+<tr>
+<td><code>harbour~1</code></td>
+<td>It may have a typo</td>
+<td><a href="#fuzzy">Fuzzy</a></td>
+</tr>
+<tr>
+<td><code>a || b</code>, <code>a &amp;&amp; b</code>, <code>a &amp;! b</code></td>
+<td>Join complete queries</td>
+<td><a href="#joins">Joins</a></td>
+</tr>
+</tbody>
+</table>
+<p>The complete order is <code>+field:&gt;=value;weight~typos</code>. Every part except the value is optional.</p>
+
+<h2 id="words" data-index="words, in a query">Words</h2>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>harbor</code></td><td>The word, in any field</td><td class="result">atlas harbor</td></tr>
+<tr><td><code>Harbors</code></td><td>Upper case and endings do not matter in text</td><td class="result">atlas harbor</td></tr>
+<tr><td><code>old new</code></td><td>Documents with <strong>any</strong> of them. The ones with more of them, and rarer ones, come first</td><td class="result">york harbor clock kitchen letters</td></tr>
+<tr><td><code>clara</code></td><td>In every field: here, the author</td><td class="result">harbor kitchen</td></tr>
+</tbody>
+</table>
+<p>Words are cut like the text was, by the <a href="reader.html#tokenizers">tokenizer</a> of the field. <code>Harbors</code> and <code>harbor</code> are the same term in English text, and two different values in a keyword.</p>
+<p>A word starts with a letter or a digit, in any alphabet, and ends at a space, <code>:</code>, <code>;</code> or <code>~</code>. Most of the rest is part of it: <code>C++</code>, <code>user@example.com</code> and <code>don't</code> are one word. If it starts with another character, has one of those three or a sign that is not on a keyboard, like <code>’</code> or <code>—</code>, <a href="#quotes">quote it</a>. An empty query has no results.</p>
+
+<h2 id="conditions" data-index="+, must have; -, must not have; required words; excluded words">Conditions</h2>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>+old +guide</code></td><td>Documents with both</td><td class="result">york clock</td></tr>
+<tr><td><code>+old guide</code></td><td>Documents with <em>old</em>. The ones with <em>guide</em> too come first</td><td class="result">york clock kitchen</td></tr>
+<tr><td><code>old guide</code></td><td>Documents with any of the two</td><td class="result">york clock kitchen atlas</td></tr>
+<tr><td><code>old -clock</code></td><td>With <em>old</em> and without <em>clock</em></td><td class="result">kitchen york</td></tr>
+<tr><td><code>+genre:novel -york</code></td><td>Novels without the word</td><td class="result">runner</td></tr>
+<tr><td><code>-old</code></td><td>Nothing: there has to be something to take documents from</td><td class="result"><em>nothing</em></td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>With at least one <code>+</code>, only the <code>+</code> decide.</strong> A document has to meet all of them. The words without operator do not add or remove documents, they only change the order.</li>
+<li><strong>Without any <code>+</code>, one word is enough.</strong> The more it has, the better.</li>
+<li><strong><code>-</code> takes documents away</strong> from whatever the rest finds.</li>
+</ul>
+
+<h2 id="fields" data-index="field, in a query">Fields</h2>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>title:harbor</code></td><td>In the title only</td><td class="result">atlas harbor</td></tr>
+<tr><td><code>author:reyes title:lights</code></td><td>Each word in its field</td><td class="result">harbor kitchen</td></tr>
+<tr><td><code>genre:novel</code></td><td>A keyword, compared whole</td><td class="result">harbor runner letters</td></tr>
+<tr><td><code>title: harbor</code></td><td>A space after the colon is fine</td><td class="result">atlas harbor</td></tr>
+<tr><td><code>Title:harbor</code></td><td>Nothing: names are case sensitive</td><td class="result"><em>nothing</em></td></tr>
+<tr><td><code>publisher:acme</code></td><td>Nothing: no document has that field, and it is not an error</td><td class="result"><em>nothing</em></td></tr>
+</tbody>
+</table>
+<p>A name that does not start with a letter can be quoted, as in <code>"2nd-title":harbor</code>.</p>
+
+<h2 id="quotes" data-index="quotes; escaping; special characters">Quotes</h2>
+<p>Quotes make one value of everything inside of them.</p>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>"new york"</code></td><td>Both words, any of them. <a href="phrases.html">Better if they are together</a></td><td class="result">harbor york letters</td></tr>
+<tr><td><code>+"new york"</code></td><td>Both words, required</td><td class="result">harbor york letters</td></tr>
+<tr><td><code>title:"old city"</code></td><td>In a field</td><td class="result">york kitchen</td></tr>
+<tr><td><code>-"new york"</code></td><td>Careful: without <em>new</em> <strong>and</strong> without <em>york</em>. Excluding excludes every word</td><td class="result"><em>nothing</em></td></tr>
+<tr><td><code>harbor -"new york"</code></td><td>So this leaves out every book with one of those words</td><td class="result">atlas</td></tr>
+</tbody>
+</table>
+<p>Quote a value when it has or starts with something that means something else:</p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Write</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Has spaces</td>
+<td><code>genre:"Science fiction"</code></td>
+</tr>
+<tr>
+<td>A negative number</td>
+<td><code>floor:"-1"</code>, <code>floor:&gt;"-2"</code></td>
+</tr>
+<tr>
+<td>Digits followed by letters: <code>2fa</code>, <code>48h</code>, <code>3D</code></td>
+<td><code>"2fa"</code>, <code>loan:"48h"</code></td>
+</tr>
+<tr>
+<td>Numbers with more than one dot: IP addresses, versions</td>
+<td><code>ip:"10.0.0.7"</code>, <code>version:"1.27.4"</code></td>
+</tr>
+<tr>
+<td>Has a colon, <code>;</code> or <code>~</code>: links, times, IPv6</td>
+<td><code>link:"https://example.com"</code></td>
+</tr>
+<tr>
+<td>Starts with a sign: <code>.env</code>, <code>@name</code>, <code>#topic</code>, <code>_id</code></td>
+<td><code>".env"</code>, <code>"@name"</code></td>
+</tr>
+</tbody>
+</table>
+<p>The digits are the ones that surprise, because without quotes there is no error. <code>2fa</code> is read as two words, <code>2</code> and <code>fa</code>.</p>
+<p>Inside of quotes, <code>\"</code> is a quote and <code>\\</code> is a backslash, as in a Go string. A backslash alone is an error: write <code>"C:\\dir"</code>. To quote what a person typed, see <a href="user-input.html">search boxes</a>.</p>
+
+<h2 id="ranges" data-index="&gt;=; &lt;=; ranges">Ranges</h2>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>year:&gt;=2008</code></td><td>From a value on, itself included</td><td class="result">york runner clock</td></tr>
+<tr><td><code>year:&gt;2008</code></td><td>Without it</td><td class="result">york runner</td></tr>
+<tr><td><code>year:&lt;=1952</code></td><td>Up to a value</td><td class="result">harbor atlas</td></tr>
+<tr><td><code>+year:&gt;=1970 +year:&lt;2000</code></td><td>Between two values</td><td class="result">foxes kitchen letters</td></tr>
+<tr><td><code>+genre:novel +rating:&gt;=3</code></td><td>With other conditions</td><td class="result">letters harbor</td></tr>
+<tr><td><code>+added:&gt;=2024-01-10 +added:&lt;2024-01-11</code></td><td>A day</td><td class="result">harbor york</td></tr>
+</tbody>
+</table>
+<p>They work on numbers, dates, durations and keywords. <a href="ranges.html">Ranges and filters</a> has the details, and how to use them without changing the order of the results.</p>
+
+<h2 id="weights" data-index="semicolon, in a query; boost; weights">Weights</h2>
+<p><code>;</code> and a number, right after the value, multiply what it counts in the <a href="ranking.html">ranking</a>.</p>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>old york</code></td><td>All count the same</td><td class="result">york harbor clock kitchen letters</td></tr>
+<tr><td><code>old;4 york</code></td><td><em>old</em> counts four times as much</td><td class="result">clock york kitchen harbor letters</td></tr>
+<tr><td><code>title:city;3 summary:city</code></td><td>More important in the title</td><td class="result">york runner foxes</td></tr>
+<tr><td><code>+genre:novel;0 city</code></td><td>A weight of zero: a condition that does not change the order</td><td class="result">runner harbor letters</td></tr>
+</tbody>
+</table>
+<p>The weight can have decimals and cannot be negative. In a quoted value it applies to each word and to the phrase.</p>
+
+<h2 id="fuzzy" data-index="~, typos">Fuzzy</h2>
+<p><code>~</code> and a number find words with that many letters changed, added or missing. It has to be <a href="fuzzy.html">enabled in the reader</a>; if it is not, only the exact word is searched.</p>
+<table class="queries" data-fuzzy="1">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>harbour~1</code></td><td>One letter more than <em>harbor</em></td><td class="result">atlas harbor</td></tr>
+<tr><td><code>title:kichen~1</code></td><td>In a field</td><td class="result">kitchen</td></tr>
+<tr><td><code>clok;2~1</code></td><td>The weight goes before. <em>cook</em> is also one letter away</td><td class="result">clock kitchen</td></tr>
+</tbody>
+</table>
+
+<h2 id="joins" data-index="&amp;&amp;; or; and, in a query; ||; &amp;!">Joins</h2>
+<p>Conditions are enough for most queries. When you need alternatives with several conditions each, join complete queries:</p>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>+genre:guide +rating:&gt;=4 || +genre:novel +rating:&gt;=4</code></td><td>Any of the two</td><td class="result">atlas clock harbor</td></tr>
+<tr><td><code>genre:novel &amp;&amp; york</code></td><td>What both find</td><td class="result">harbor letters</td></tr>
+<tr><td><code>genre:guide &amp;! city maps</code></td><td>What the first finds without what the second one does</td><td class="result">clock</td></tr>
+<tr><td><code>genre:novel || genre:essay &amp;&amp; city</code></td><td>From left to right: (novels or essays), and <em>city</em></td><td class="result">foxes runner</td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>There are no parentheses.</strong> Joins are done from left to right, each one with the result of everything before it.</li>
+<li><strong>Leave spaces around them.</strong> <code>fox||dog</code> is one word with bars inside of it.</li>
+<li>A document gets the points of all the parts it matches. Beware with <code>&amp;!</code>: a document that has only some of the words of the excluded part stays, and gets points for them.</li>
+</ul>
+
+<h2 id="empty" data-index="stop words, in queries; ignored conditions">Values that disappear</h2>
+<p>A value that has no terms is not a condition. It happens with a number that is not one, an impossible date, a stop word if the tokenizer drops them, or a value with nothing but signs.</p>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>+genre:novel +year:abc</code></td><td>As if the year were not there</td><td class="result">harbor runner letters</td></tr>
+<tr><td><code>year:abc</code></td><td>Alone, it finds nothing</td><td class="result"><em>nothing</em></td></tr>
+</tbody>
+</table>
+<p>It is what you want for stop words: <code>+the +clock</code> finds what <code>+clock</code> does. It is not for a number that someone typed wrong. If a value comes from a form, check it before.</p>
+
+<h2 id="errors" data-index="syntax errors; parse errors">Errors</h2>
+<p>These do not parse, and <code>QueryString</code> returns an error:</p>
+<table class="queries">
+<thead><tr><th>Query</th><th>Why</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>"new york</code></td><td>The quote does not close</td><td class="result"><em>error</em></td></tr>
+<tr><td><code>year:&gt;-5</code></td><td>A negative number without quotes</td><td class="result"><em>error</em></td></tr>
+<tr><td><code>@harbor</code></td><td>Starts with a sign</td><td class="result"><em>error</em></td></tr>
+<tr><td><code>year:&gt;=</code></td><td>There is no value</td><td class="result"><em>error</em></td></tr>
+<tr><td><code>harbour~1;2</code></td><td>The weight goes before <code>~</code></td><td class="result"><em>error</em></td></tr>
+<tr><td><code>harbor ||</code></td><td>There is nothing after the join</td><td class="result"><em>error</em></td></tr>
+<tr><td><code>(old || new) harbor</code></td><td>Parentheses are not part of the language</td><td class="result"><em>error</em></td></tr>
+</tbody>
+</table>
+
+<h2 id="lucene" data-index="Lucene, differences with; wildcards; AND, OR, NOT">If you come from Lucene</h2>
+<p>It looks the same and most queries work as they are. What is different:</p>
+<table>
+<thead>
+<tr>
+<th>Lucene</th>
+<th>Here</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>title:fox^3</code></td>
+<td><code>title:fox;3</code></td>
+</tr>
+<tr>
+<td><code>a AND b</code>, <code>a OR b</code>, <code>NOT a</code></td>
+<td><code>+a +b</code>, <code>a b</code>, <code>-a</code>. In capitals they are just words</td>
+</tr>
+<tr>
+<td><code>year:[1990 TO 1999]</code></td>
+<td><code>+year:&gt;=1990 +year:&lt;=1999</code></td>
+</tr>
+<tr>
+<td><code>(a OR b) AND c</code></td>
+<td><code>a b &amp;&amp; c</code>, or <a href="queries-in-code.html">in code</a></td>
+</tr>
+<tr>
+<td><code>fo*</code>, <code>f?x</code></td>
+<td>Not in the language. For prefixes, <a href="../indexing/keywords.html#prefix">ranges</a></td>
+</tr>
+<tr>
+<td><code>"new york"</code> finds only the exact phrase</td>
+<td>Finds both words and puts the exact phrase first. <a href="phrases.html">Phrases</a></td>
+</tr>
+<tr>
+<td><code>"new york"~5</code></td>
+<td>Closer words always come first. Here <code>~5</code> would be typos in each word</td>
+</tr>
+</tbody>
+</table>
+<p>The grammar is in <a href="../reference/grammar.html">the reference</a>.</p>
+</main>
+</body>
+</html>

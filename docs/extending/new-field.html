@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>A new kind of field - textiplex</title>
+<meta name="description" content="Add a constructor to the package fields, step by step, with a field for IP addresses as the example." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="field, adding a kind of; IP addresses">A new kind of field</h1>
+<p class="lead">A kind of field is two functions: one that turns a value into a term when indexing, and a tokenizer that does the same with the text of a query. This guide adds one for IP addresses.</p>
+
+<h2 id="needed">1. Is it needed?</h2>
+<p>Many values fit in the ones that exist. A boolean is a keyword, money is an integer, and a list is a field repeated. A new kind is worth it when the value has <strong>an order that its text does not have</strong>: as text, <code>10.0.0.12</code> goes before <code>10.0.0.7</code>.</p>
+
+<h2 id="encoding">2. Find the encoding</h2>
+<p>The index only knows how to compare bytes. So the question is always the same: <strong>which bytes sort like my values do?</strong></p>
+<table>
+<thead>
+<tr>
+<th>Values</th>
+<th>Bytes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unsigned integers</td>
+<td>The number, with the most significant byte first</td>
+</tr>
+<tr>
+<td>Signed ones</td>
+<td>The same, with the first bit changed</td>
+</tr>
+<tr>
+<td>Dates</td>
+<td>The integer of their nanoseconds</td>
+</tr>
+<tr>
+<td>IP addresses</td>
+<td>Their 16 bytes. The ones of IPv4 have a place among them</td>
+</tr>
+</tbody>
+</table>
+<p>With a fixed length it always works. With a variable one, be careful: a value that is the beginning of another one goes before it.</p>
+<p>There are 128 bytes at most, and a term takes the same space with 1 or with 128.</p>
+
+<h2 id="constructor">3. The constructor</h2>
+<p>In <code>fields/ip.go</code>. All of them have the same shape, so copy one:</p>
+<pre data-example="func:IPField">// IPField indexes an IP address, for exact values and ranges. Query it with
+// tokenizer/ip. IPv4 and IPv6 addresses can be in the same field: the first ones
+// take their place among the second ones, as ::ffff:10.0.0.1.
+func IPField(dst *storage.FieldDefinition, tokPool *pool.Pool[storage.TokenDefinition], name string, ip netip.Addr) (size uint64) {
+	dst.Hash = xxh3.HashString(name)
+	dst.Length = 1
+	dst.Positions = nil
+
+	value := ip.As16()
+	token := tokPool.Get()
+	token.Frequency = 1
+	token.Value = value[:]
+	dst.Tokens = []*storage.TokenDefinition{token}
+
+	return fields.BaseFieldDefinitionSize(dst) + fields.TokenSize(token)
+}</pre>
+<ul>
+<li><strong>Set every member of <code>dst</code></strong>, <code>Positions</code> included. It comes from a pool, and people reuse them.</li>
+<li><code>Length</code> is how many terms it has: 1.</li>
+<li>Take the token from the pool, and return the size with the functions of <code>fields/size.go</code>.</li>
+<li>It cannot return an error. If a value is not valid, the application has to know before.</li>
+</ul>
+
+<h2 id="tokenizer">4. The tokenizer</h2>
+<p>In a package of its own, <code>tokenizer/ip</code>, as its only function, <code>Tokenizer</code>:</p>
+<pre data-example="func:IPTokenizer">// IPTokenizer reads the address of a query for the fields of IPField.
+func IPTokenizer(in []byte) (seq iter.Seq[*tokenizer.Token]) {
+	return func(yield func(*tokenizer.Token) bool) {
+		ip, err := netip.ParseAddr(string(in))
+		if err != nil {
+			return
+		}
+		value := ip.As16()
+		yield(&amp;tokenizer.Token{Value: value[:], IsStem: true})
+	}
+}</pre>
+<ul>
+<li><strong>If the value cannot be read, return nothing.</strong></li>
+<li><code>IsStem</code> says that the value is not a piece of the input.</li>
+<li>Both functions have to agree in every value. That is the first thing to test.</li>
+</ul>
+
+<h2 id="try">5. Try it</h2>
+<pre data-example="ip">tokens := pool.New[storage.TokenDefinition](64)
+defs := pool.New[storage.FieldDefinition](64)
+batch := fields.NewBatch(4)
+for _, address := range []string{"10.0.0.7", "10.0.0.12", "192.168.1.1", "2001:db8::1"} {
+	ip := defs.Get()
+	size := IPField(ip, tokens, "ip", netip.MustParseAddr(address))
+	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(address)}, size, ip)
+}
+reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("ip"): IPTokenizer})
+defer reader.Close()
+
+show(reader, `ip:"10.0.0.7"`)
+show(reader, `+ip:&gt;="10.0.0.0" +ip:&lt;="10.0.0.255"`)
+show(reader, `ip:&gt;="2001:db8::"`)
+show(reader, `ip:"10.0.0"`)</pre>
+<pre data-output="ip">ip:"10.0.0.7": 10.0.0.7
++ip:&gt;="10.0.0.0" +ip:&lt;="10.0.0.255": 10.0.0.7 10.0.0.12
+ip:&gt;="2001:db8::": 2001:db8::1
+ip:"10.0.0":</pre>
+<p>The third search would not work with a keyword, and the last one shows a value that is not an address.</p>
+
+<h2 id="tests">6. Tests</h2>
+<ul>
+<li><strong>The order.</strong> Encode random values and check that sorting the bytes is sorting the values. <code>numeric/uint64_test.go</code> does it.</li>
+<li><strong>Both sides.</strong> The term of the field is the one that the tokenizer returns for the value written as text.</li>
+<li><strong>The limits.</strong> The smallest value, the largest one, zero.</li>
+<li><strong>A complete search</strong>, with a range, in <code>reader_query_test.go</code>.</li>
+</ul>
+
+<h2 id="rest">7. Everything else</h2>
+<ul>
+<li class="check"><label><input type="checkbox" /> The tables of kinds of fields in the README and in <a href="../indexing/fields.html#kinds">Fields</a>.</label></li>
+<li class="check"><label><input type="checkbox" /> A page of <code>indexing/</code>, or a section in one, with what surprises.</label></li>
+<li class="check"><label><input type="checkbox" /> <a href="../reference/fields.html">Package fields</a> and <a href="../reference/tokenizer.html">Package tokenizer</a>. <code>go test ./docs</code> asks for them.</label></li>
+<li class="check"><label><input type="checkbox" /> The tokenizer in the list of <code>query/searcher_bm25_custom_index_bench_test.go</code>, so that <a href="../maintainers/measuring.html#custom">it can be measured</a>.</label></li>
+<li class="check"><label><input type="checkbox" /> A commit: <code>feat: index IP addresses</code>.</label></li>
+</ul>
+<p>It does not touch <code>storage</code>, and it does not change the file. For the index it is one more term.</p>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"iter"
+	"net/netip"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/zeebo/xxh3"
+)</pre>
+</details>
+</main>
+</body>
+</html>

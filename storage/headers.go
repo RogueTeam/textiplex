@@ -20,18 +20,24 @@ const (
 	VersionV1 uint16 = iota
 	// Adds a Footer with an xxh3 checksum of every byte before it.
 	VersionV2
+	// Adds where every token occurs: the number of positions (8B) after the
+	// Header, and the position blocks, positions and offsets tables after the
+	// token frequencies.
+	VersionV3
 )
 
-// Version written by SaveTo and Merge. Load accepts every version up to this one.
-const CurrentVersion = VersionV2
+// Newest version SaveTo and Merge write. They only write it for a storage with
+// positions: without any, the file is still a VersionV2 one, which older
+// releases read. Load accepts every version up to this one.
+const CurrentVersion = VersionV3
 
-// Marks the end of a complete VersionV2 file. A file without it was truncated
-// or never finished writing.
+// Marks the end of a complete file since VersionV2. A file without it was
+// truncated or never finished writing.
 const FooterMagic uint64 = 0x7E7127E9F007E2
 
 const FooterSize = unsafe.Sizeof(Footer{})
 
-// Footer is the last FooterSize bytes of a VersionV2 file.
+// Footer is the last FooterSize bytes of a file since VersionV2.
 type Footer struct {
 	// xxh3 of every byte of the file before the footer
 	Checksum uint64
@@ -93,6 +99,23 @@ type TokenFrequencyEntry struct {
 
 type TokenFrequencies []TokenFrequencyEntry
 
+// Token frequencies located by one PositionBlock
+const FrequenciesPerBlock = 64
+
+const PositionBlockSize = unsafe.Sizeof(PositionBlock{})
+
+// PositionBlock locates the positions of FrequenciesPerBlock consecutive token
+// frequencies. A token frequency has exactly Frequency positions, stored right
+// after the ones of the token frequency before it, so where they start is Start
+// plus the frequencies before it in the block: at most 63 additions over
+// neighbouring entries, instead of 8 bytes on disk for every one of them.
+type PositionBlock struct {
+	// Positions stored before the block
+	Start uint64
+	// Bit i is set if the i-th token frequency of the block has positions
+	Mask uint64
+}
+
 func (s TokenFrequencies) BinarySearch(docIdx uint32) (i int, found bool) {
 	n := len(s)
 	// Define cmp(x[-1], target) < 0 and cmp(x[n], target) >= 0 .
@@ -126,7 +149,7 @@ func CompareTokens(a, b Token) (cmp int) {
 
 // RawValueFrom copies b into a RawValue. Only the first MaxRawValueSize bytes
 // fit; Size keeps the original length so a longer value can be detected with
-// Truncated (BuildFrom rejects such values instead of storing them cut short).
+// Truncated (BuildFrom rejects such document ids, and cuts such tokens).
 func RawValueFrom[T ~string | ~[]byte](b T) (v RawValue) {
 	copy(v.Data[:], b)
 	v.Size = uint64(len(b))

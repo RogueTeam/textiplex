@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Reliability - textiplex</title>
+<meta name="description" content="What survives a crash, how to check an index, backups, damaged files, what never to do with a file in use, and file versions." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="reliability; crashes; durability">Reliability</h1>
+<p class="lead">When <code>Batch</code> returns, its documents are on disk. If the process or the machine dies at any point, nothing that was written is lost and nothing is repeated.</p>
+
+<h2 id="crashes" data-index="kill -9; power failure">Crashes</h2>
+<ul>
+<li><strong>A segment is complete or it is not there.</strong> It is written with another name, synced to disk and renamed at the end.</li>
+<li><strong><code>Batch</code> returns when the segment is safe.</strong> A power failure right after does not take it away.</li>
+<li><strong>A merge that is interrupted is finished or undone</strong> by the next <code>Merge</code>. Before writing the new segment, it writes down which two it comes from, and it only deletes them when the new one is safe.</li>
+<li><strong>What was in memory is lost</strong>: the batch that you were filling. If you need to know where to continue, write down the last document of each batch after <code>Batch</code> returns.</li>
+</ul>
+<p>The tests kill merges hundreds of times at random moments, and check that every document is there once. <a href="../maintainers/merging.html">Inside merging</a> explains how it works.</p>
+<p>After a crash there is nothing to do. Start again and call <code>Merge</code>.</p>
+
+<h2 id="verify" data-index="Verify; checksum; VerifySegments">Check an index</h2>
+<p>Opening an index checks its structure, and not every byte, so that it is immediate. <code>Verify</code> reads all of it. It compares the checksum of the file and follows every reference inside:</p>
+<pre data-example="func:CheckSegment">// CheckSegment reads a segment completely and tells what is wrong with it.
+func CheckSegment(name string) (err error) {
+	var index storage.Storage
+	if err = index.Load(name); err != nil {
+		return err
+	}
+	defer index.Close()
+	return index.Verify()
+}</pre>
+<pre data-example="check">directory, _ := os.MkdirTemp("", "library")
+defer os.RemoveAll(directory)
+if err := indexLibrary(directory); err != nil {
+	fmt.Println(err)
+	return
+}
+segment := filepath.Join(directory, "0000000000000001.seg")
+fmt.Println(CheckSegment(segment))
+
+// Change one byte in the middle, like a bad disk would
+contents, _ := os.ReadFile(segment)
+contents[len(contents)/2] ^= 1
+os.WriteFile(segment, contents, 0o644)
+err := CheckSegment(segment)
+fmt.Println(errors.Is(err, storage.ErrChecksum), errors.Is(err, storage.ErrCorrupt))</pre>
+<pre data-output="check">&lt;nil&gt;
+true true</pre>
+<p>Use it after copying an index from another machine, after problems with a disk, and before trusting a backup. It takes what reading the complete file takes.</p>
+<p><code>Writer.VerifySegments</code> does it to each segment before merging it. It matters because a merge deletes the segments it comes from. Without it, damage in one of them could go on to the new one.</p>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"github.com/RogueTeam/textiplex/v2/storage"
+)</pre>
+</details>
+
+<h2 id="backups" data-index="backups; copying an index; hard links">Backups</h2>
+<p>A segment never changes, so copying it is always safe, also while it is being read.</p>
+<pre data-lang="sh">cp /var/lib/myapp/index/*.seg /backup/index-2024-05-01/</pre>
+<ul>
+<li>In the same disk, <code>cp --reflink</code> or <code>ln</code> take no time and no space.</li>
+<li>If you copy while there are merges, a file may disappear between listing and copying. Do it after <code>Merge</code>.</li>
+<li>An index can always be made again from your documents. If that takes minutes, you may not need backups at all.</li>
+</ul>
+
+<h2 id="in-use" data-index="SIGBUS; unexpected fault address; overwriting an index">Never change a file in use</h2>
+<aside class="careful">
+<strong>Overwriting a segment that is open kills the program</strong>
+<p>A mapped file that becomes shorter leaves the program reading where there is nothing. The system sends it <code>SIGBUS</code>, and Go stops with <em>unexpected fault address</em>. It cannot be recovered.</p>
+</aside>
+<p>textiplex never does it. Other tools do: <code>cp new.seg index/0000000000000001.seg</code> empties the file that is there and writes over it, and so do <code>rsync --inplace</code> and <code>&gt;</code>.</p>
+<p>Copy to another directory and <a href="../indexing/updates.html#swap">open that one</a>, or copy with another name and <code>mv</code>. Deleting is safe: a file that is open stays until it is closed.</p>
+<p>For the same reason, avoid network filesystems. There, a file in use can change or disappear without warning.</p>
+
+<h2 id="damaged" data-index="corrupt index; ErrCorrupt">Damaged files</h2>
+<ul>
+<li><strong>Opening</strong> a file that was cut, that is not an index or whose tables do not fit returns an error that wraps <code>storage.ErrCorrupt</code>.</li>
+<li><strong>Searching</strong> in one with damage inside loses results: the lists that cannot be read are skipped. It does not stop the program: a fuzzer damages files in every way it can think of, and searches in them. But nothing tells you that results are missing, so call <code>Verify</code> on a file that you do not trust.</li>
+<li><strong>Merging</strong> returns an error, and leaves the segments where they are.</li>
+</ul>
+<p>There is nothing to repair. Go back to a copy, or index the documents again.</p>
+
+<h2 id="versions" data-index="file version; downgrading; ErrUnsupportedVersion">Versions of the file</h2>
+<p>textiplex v2 opens the indexes written by v1.9.0 or newer. The ones from before have to be made again. A merge writes the newest version that the two segments need, so merging an old index updates it.</p>
+<p>An index without positions is a file that v1 can also open. One with them is not: v1 returns <code>storage.ErrUnsupportedVersion</code>. If you may have to go back to v1, do not enable them yet.</p>
+<p><a href="../reference/file-format.html#versions">File format</a> has what is in each version, and which release wrote it.</p>
+<p>A file can be used in any machine with the same order of bytes. Today they are practically all little-endian, and <code>amd64</code> and <code>arm64</code> can share files.</p>
+</main>
+</body>
+</html>

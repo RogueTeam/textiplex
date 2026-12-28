@@ -3,6 +3,7 @@ package storage
 import (
 	"bytes"
 	"fmt"
+	"math/bits"
 	"unsafe"
 
 	"github.com/RoaringBitmap/roaring/v2"
@@ -12,17 +13,26 @@ import (
 // Verify checks the whole storage and returns an error wrapping ErrCorrupt
 // (ErrChecksum for a checksum mismatch) describing the first problem found.
 //
-// For a loaded version 2 file it first compares the xxh3 checksum of the file
-// with the one in its footer. It then checks every internal reference: doc
+// For a file loaded since version 2 it first compares the xxh3 checksum of the
+// file with the one in its footer. It then checks every internal reference: doc
 // ids and tokens fit their buffers, tokens are strictly sorted, every token's
-// frequencies and posting list are in range and agree with each other, and
-// every document index is below the document count.
+// frequencies and posting list are in range and agree with each other, every
+// document index is below the document count, and the position blocks account
+// for every position, with the ones of a token in a document ascending.
 //
 // Verify reads every byte of the index, so it costs a full pass over the
 // file. Load does not call it. Run it after copying an index from another
 // machine, at startup if you do not trust the disk, or before an operation
 // that destroys the only other copy of the data (Writer.VerifySegments).
 func (s *Storage) Verify() (err error) {
+	// roaring panics looking for the documents of a container of runs that has
+	// none. A file without checksum can have one, and it is one more damaged file.
+	defer func() {
+		if r := recover(); r != nil {
+			err = corruptf("a posting list cannot be read: %v", r)
+		}
+	}()
+
 	if s.Buffer != nil && s.Version >= VersionV2 {
 		if uintptr(len(s.Buffer)) < FooterSize {
 			return corruptf("file too small for its footer")
@@ -39,6 +49,33 @@ func (s *Storage) Verify() (err error) {
 		if s.DocumentsIds[i].Value.Truncated() {
 			return corruptf("document %d id claims %d bytes", i, s.DocumentsIds[i].Value.Size)
 		}
+	}
+
+	var positionsCount uint64
+	for i := range s.PositionBlocks {
+		block := &s.PositionBlocks[i]
+		if block.Start != positionsCount {
+			return corruptf("position block %d starts at %d instead of %d", i, block.Start, positionsCount)
+		}
+		for mask := block.Mask; mask != 0; mask &= mask - 1 {
+			index := i*FrequenciesPerBlock + bits.TrailingZeros64(mask)
+			if index >= len(s.TokenFrequencies) {
+				return corruptf("position block %d references token frequency %d of %d", i, index, len(s.TokenFrequencies))
+			}
+			start := positionsCount
+			positionsCount += uint64(s.TokenFrequencies[index].Frequency)
+			if positionsCount > uint64(len(s.Positions)) {
+				return corruptf("token frequency %d references position %d of %d", index, positionsCount-1, len(s.Positions))
+			}
+			for j := start + 1; j < positionsCount; j++ {
+				if s.Positions[j] <= s.Positions[j-1] {
+					return corruptf("token frequency %d positions not strictly ascending", index)
+				}
+			}
+		}
+	}
+	if positionsCount != uint64(len(s.Positions)) || positionsCount != uint64(len(s.Offsets)) {
+		return corruptf("%d positions are referenced of %d, with %d offsets", positionsCount, len(s.Positions), len(s.Offsets))
 	}
 
 	var bitmap roaring.Bitmap

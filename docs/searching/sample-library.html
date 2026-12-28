@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>The sample library - textiplex</title>
+<meta name="description" content="The eight books that the queries of this documentation search, with their fields and the code that indexes them." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1>The sample library</h1>
+<p class="lead">Every query of this documentation runs on these eight books. The results next to it are what it returns.</p>
+<div class="scroll">
+<table>
+<thead><tr><th>Id</th><th>Title and summary</th><th>Author</th></tr></thead>
+<tbody>
+<tr><td><code>harbor</code></td><td><strong>The Lights of New York Harbor.</strong> A retired ferry pilot returns to New York and finds the harbor lights have gone dark.</td><td>Clara Reyes</td></tr>
+<tr><td><code>york</code></td><td><strong>York: A New Guide to an Old City.</strong> Walks through the medieval walls of York, with new maps.</td><td>Peter Hale</td></tr>
+<tr><td><code>foxes</code></td><td><strong>Running with Foxes.</strong> Twelve essays about the foxes that live at the edge of the city.</td><td>Ana Torres</td></tr>
+<tr><td><code>runner</code></td><td><strong>The Quick Runner.</strong> A messenger runs from city to city with a letter nobody wants to read.</td><td>Samuel Osei</td></tr>
+<tr><td><code>kitchen</code></td><td><strong>The Old Kitchen.</strong> Bread, soups and slow cooking from a farm that never had electric lights.</td><td>Clara Reyes</td></tr>
+<tr><td><code>atlas</code></td><td><strong>Atlas of Forgotten Harbors.</strong> Maps of the harbors that disappeared when the sea moved.</td><td>Ingrid Nilsen</td></tr>
+<tr><td><code>letters</code></td><td><strong>Letters from New Orleans to York.</strong> Two brothers write to each other across the ocean for thirty years.</td><td>Julien Moreau</td></tr>
+<tr><td><code>clock</code></td><td><strong>How a Clock Works.</strong> Gears, springs and patience: repair an old clock with simple tools.</td><td>Ingrid Nilsen</td></tr>
+</tbody>
+</table>
+</div>
+<div class="scroll">
+<table>
+<thead><tr><th>Id</th><th>genre</th><th>code</th><th>year</th><th>floor</th><th>pages</th><th>rating</th><th>added</th><th>loan</th></tr></thead>
+<tbody>
+<tr><td><code>harbor</code></td><td>novel</td><td>NV-101</td><td>1952</td><td>2</td><td>320</td><td>4.5</td><td>2024-01-10 09:30</td><td>14 days</td></tr>
+<tr><td><code>york</code></td><td>guide</td><td>GD-007</td><td>2015</td><td>1</td><td>180</td><td>3.8</td><td>2024-01-10 18:00</td><td>7 days</td></tr>
+<tr><td><code>foxes</code></td><td>essay</td><td>ES-220</td><td>1998</td><td>0</td><td>96</td><td>4.9</td><td>2023-12-31</td><td>14 days</td></tr>
+<tr><td><code>runner</code></td><td>novel</td><td>NV-102</td><td>2020</td><td>2</td><td>250</td><td>2.7</td><td>2024-02-14</td><td>3 days</td></tr>
+<tr><td><code>kitchen</code></td><td>cookbook</td><td>CK-314</td><td>1987</td><td>-1</td><td>410</td><td>4.5</td><td>2022-06-01</td><td>2 days</td></tr>
+<tr><td><code>atlas</code></td><td>guide</td><td>GD-052</td><td>1931</td><td>-1</td><td>512</td><td>4.1</td><td>2021-03-20</td><td>0</td></tr>
+<tr><td><code>letters</code></td><td>novel</td><td>NV-009</td><td>1974</td><td>2</td><td>288</td><td>3.3</td><td>2024-01-11</td><td>14 days</td></tr>
+<tr><td><code>clock</code></td><td>guide</td><td>GD-120</td><td>2008</td><td>1</td><td>144</td><td>4.0</td><td>2024-03-05</td><td>7 days</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="fields">Its fields</h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Kind</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>title</code>, <code>summary</code></td>
+<td>English text, with positions</td>
+</tr>
+<tr>
+<td><code>author</code></td>
+<td>English text</td>
+</tr>
+<tr>
+<td><code>genre</code>, <code>code</code></td>
+<td>Keyword</td>
+</tr>
+<tr>
+<td><code>year</code>, <code>floor</code></td>
+<td>Integer. The basement is floor -1</td>
+</tr>
+<tr>
+<td><code>pages</code></td>
+<td>Unsigned integer</td>
+</tr>
+<tr>
+<td><code>rating</code></td>
+<td>Float</td>
+</tr>
+<tr>
+<td><code>added</code></td>
+<td>Time, in UTC</td>
+</tr>
+<tr>
+<td><code>loan</code></td>
+<td>Duration: how long the book can be borrowed</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="code" data-index="example, all kinds of fields">The code</h2>
+<p>It uses every kind of field, so it is also a good place to copy from.</p>
+<pre data-example="func:indexLibrary">// indexLibrary writes the library as one segment in directory.
+func indexLibrary(directory string) (err error) {
+	tokens := pool.New[storage.TokenDefinition](1024)
+	defs := pool.New[storage.FieldDefinition](1024)
+	batch := fields.NewBatch(len(library))
+	for _, book := range library {
+		title, summary, author := defs.Get(), defs.Get(), defs.Get()
+		size := fields.TextFieldWithPositions(title, tokens, "title", []byte(book.Title), en.Tokenizer)
+		size += fields.TextFieldWithPositions(summary, tokens, "summary", []byte(book.Summary), en.Tokenizer)
+		size += fields.TextField(author, tokens, "author", []byte(book.Author), en.Tokenizer)
+
+		genre, code := defs.Get(), defs.Get()
+		size += fields.KeywordField(genre, tokens, "genre", []byte(book.Genre))
+		size += fields.KeywordField(code, tokens, "code", []byte(book.Code))
+
+		year, floor, pages, rating := defs.Get(), defs.Get(), defs.Get(), defs.Get()
+		size += fields.IntegerField(year, tokens, "year", book.Year)
+		size += fields.IntegerField(floor, tokens, "floor", book.Floor)
+		size += fields.UnsignedIntegerField(pages, tokens, "pages", book.Pages)
+		size += fields.FloatField(rating, tokens, "rating", book.Rating)
+
+		added, loan := defs.Get(), defs.Get()
+		size += fields.TimeField(added, tokens, "added", book.Added)
+		size += fields.DurationField(loan, tokens, "loan", book.Loan)
+
+		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(book.ID)}, size,
+			title, summary, author, genre, code, year, floor, pages, rating, added, loan)
+	}
+
+	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: directory}
+	return writer.Batch(batch)
+}</pre>
+<p>And this is how the reader knows each field:</p>
+<pre data-example="libraryTokenizers">// libraryTokenizers analyzes the values of a query like indexLibrary analyzed
+// the books. The fields that are not here are English text, the default.
+var libraryTokenizers = map[uint64]tokenizer.Tokenizer{
+	xxh3.HashString("genre"):  keyword.Tokenizer,
+	xxh3.HashString("code"):   keyword.Tokenizer,
+	xxh3.HashString("year"):   integer.Tokenizer,
+	xxh3.HashString("floor"):  integer.Tokenizer,
+	xxh3.HashString("pages"):  unsigned.Tokenizer,
+	xxh3.HashString("rating"): floating.Tokenizer,
+	xxh3.HashString("added"):  date.Tokenizer,
+	xxh3.HashString("loan"):   duration.Tokenizer,
+}</pre>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/date"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/duration"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/floating"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/integer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/keyword"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/unsigned"
+	"github.com/zeebo/xxh3"
+)</pre>
+</details>
+<p>The complete file is <a href="../library_test.go"><code>docs/library_test.go</code></a>.</p>
+</main>
+</body>
+</html>

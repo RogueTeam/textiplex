@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Architecture - textiplex</title>
+<meta name="description" content="The packages of textiplex and what each one knows, how data flows through them, and who owns memory, files and locks." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="architecture; package structure">Architecture</h1>
+<p class="lead">Two paths meet in one file. One goes from documents to the file, and the other from a query to a list of ids. <code>storage</code> is the file, and knows nothing about either of them.</p>
+<figure>
+<div class="scroll">
+<svg class="wide" viewBox="0 0 760 372" role="img" aria-label="The packages and which ones each imports, from the public API at the top to storage at the bottom">
+<rect class="fill" x="300" y="6" width="160" height="48" />
+<text x="380" y="27" text-anchor="middle">textiplex</text>
+<text class="soft small" x="380" y="45" text-anchor="middle">Writer, Reader</text>
+<rect class="box" x="90" y="96" width="150" height="48" />
+<text x="165" y="117" text-anchor="middle">fields</text>
+<text class="soft small" x="165" y="135" text-anchor="middle">describe documents</text>
+<rect class="box" x="490" y="96" width="150" height="48" />
+<text x="565" y="117" text-anchor="middle">dorks</text>
+<text class="soft small" x="565" y="135" text-anchor="middle">query strings</text>
+<rect class="box" x="300" y="186" width="150" height="48" />
+<text x="375" y="207" text-anchor="middle">tokenizer</text>
+<text class="soft small" x="375" y="225" text-anchor="middle">words</text>
+<rect class="box" x="490" y="186" width="150" height="48" />
+<text x="565" y="207" text-anchor="middle">query</text>
+<text class="soft small" x="565" y="225" text-anchor="middle">match and rank</text>
+<rect class="box" x="90" y="186" width="150" height="48" />
+<text x="165" y="207" text-anchor="middle">numeric</text>
+<text class="soft small" x="165" y="225" text-anchor="middle">numbers as bytes</text>
+<rect class="box" x="490" y="256" width="150" height="48" />
+<text x="565" y="277" text-anchor="middle">levenshtein</text>
+<text class="soft small" x="565" y="295" text-anchor="middle">typos</text>
+<rect class="fill" x="300" y="318" width="150" height="48" />
+<text x="375" y="339" text-anchor="middle">storage</text>
+<text class="soft small" x="375" y="357" text-anchor="middle">the file</text>
+<path class="ink" d="M330 54L197.7 91.8" />
+<path class="tip" d="M190.0 94.0L196.6 88.0L198.8 95.6Z" />
+<path class="ink" d="M420 54L532.4 91.5" />
+<path class="tip" d="M540.0 94.0L531.1 95.3L533.7 87.7Z" />
+<path class="ink" d="M165 144L165.0 176.0" />
+<path class="tip" d="M165.0 184.0L161.0 176.0L169.0 176.0Z" />
+<path class="ink" d="M220 144L322.5 181.3" />
+<path class="tip" d="M330.0 184.0L321.1 185.0L323.8 177.5Z" />
+<path class="ink" d="M520 144L427.4 181.0" />
+<path class="tip" d="M420.0 184.0L425.9 177.3L428.9 184.7Z" />
+<path class="ink" d="M565 144L565.0 176.0" />
+<path class="tip" d="M565.0 184.0L561.0 176.0L569.0 176.0Z" />
+<path class="ink" d="M565 234L565.0 246.0" />
+<path class="tip" d="M565.0 254.0L561.0 246.0L569.0 246.0Z" />
+<path class="ink" d="M490 290L457.5 324.2" />
+<path class="tip" d="M452.0 330.0L454.6 321.4L460.4 327.0Z" />
+<path class="ink" d="M640 210H690V342H458" />
+<path class="tip" d="M450 342L458 338L458 346Z" />
+<path class="ink" d="M90 120H50V342H292" />
+<path class="tip" d="M300 342L292 338L292 346Z" />
+<text x="700" y="280"></text>
+</svg>
+</div>
+<figcaption>What imports what. Arrows only go down. <code>pool</code>, <code>pointers</code>, <code>fastlog</code> and <code>constraints</code> are used by several and import nothing.</figcaption>
+</figure>
+
+<h2 id="packages">What each package knows</h2>
+<table>
+<thead>
+<tr>
+<th>Package</th>
+<th>Knows about</th>
+<th>Does not know about</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>textiplex</code></td>
+<td>Directories of segments, crashes, locks</td>
+<td>How anything is encoded</td>
+</tr>
+<tr>
+<td><code>fields</code></td>
+<td>How a value becomes terms, how much memory it takes</td>
+<td>Files</td>
+</tr>
+<tr>
+<td><code>dorks</code></td>
+<td>The syntax of queries</td>
+<td>The index: it returns structures</td>
+</tr>
+<tr>
+<td><code>query</code></td>
+<td>Matching and ranking</td>
+<td>Query strings, tokenizers</td>
+</tr>
+<tr>
+<td><code>levenshtein</code></td>
+<td>Walking a sorted table of terms with an automaton</td>
+<td>Queries</td>
+</tr>
+<tr>
+<td><code>tokenizer</code> and below</td>
+<td>Cutting text</td>
+<td>Everything else</td>
+</tr>
+<tr>
+<td><code>storage</code></td>
+<td>The file: building, saving, loading, merging, checking</td>
+<td>Names of fields, tokenizers, queries</td>
+</tr>
+<tr>
+<td><code>numeric</code></td>
+<td>Bytes that sort like numbers</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><code>storage</code> is the one to keep simple. For it, a field is a number of 64 bits and a term is some bytes. When something needs a name or a language, it belongs above.</p>
+<p>The rest are small: <code>pool</code> gives memory in pages, <code>pointers</code> sees structures as bytes, <code>fastlog</code> is a logarithm, and <code>constraints</code> has the types of the generic functions. <code>testsuite</code> has what the tests share. <code>claude/reviews</code> has the tests of past reviews, about losing data, crashes and damaged files, and also the fuzzer. <code>bench/</code> has three modules of their own that run the same benchmarks over Bluge and Bleve, so that their dependencies never reach this one.</p>
+
+<h2 id="write-path" data-index="write path">From documents to the file</h2>
+<ol>
+<li>A constructor of <code>fields</code> cuts a value into terms, and fills a <code>storage.FieldDefinition</code>.</li>
+<li><code>Batch</code> collects documents and adds up their size.</li>
+<li><code>Writer.Batch</code> calls <code>Storage.BuildFrom</code>, which makes the tables in memory, and <code>SaveToNew</code>, which writes them.</li>
+<li><code>Writer.Merge</code> calls <code>Merger.Merge</code> for each pair of segments.</li>
+</ol>
+<p><a href="building.html">Inside indexing</a> and <a href="merging.html">Inside merging</a>.</p>
+
+<h2 id="read-path" data-index="read path">From a query to the ids</h2>
+<ol>
+<li><code>dorks.Parse</code> reads the string, and <code>Compile</code> turns it into a list of <code>query.SimpleQuery</code>.</li>
+<li><code>Searcher.FilterDocuments</code> leaves the documents that match in a bitmap.</li>
+<li><code>BM25Score</code> or <code>FieldScore</code> gives each of them a score.</li>
+<li><code>ResolveScores</code> sorts them.</li>
+<li><code>Reader.Query</code> returns the ids, one at a time.</li>
+</ol>
+<p><a href="querying.html">Inside a query</a> and <a href="scoring.html">Inside scoring</a>.</p>
+
+<h2 id="ownership" data-index="ownership; memory, ownership of">Who owns what</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Belongs to</th>
+<th>Lives until</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The text of a document</td>
+<td>The application</td>
+<td><code>Writer.Batch</code> returns. The terms point into it</td>
+</tr>
+<tr>
+<td><code>FieldDefinition</code>, <code>TokenDefinition</code></td>
+<td>Their pools, so the garbage collector</td>
+<td>Nobody points to their page</td>
+</tr>
+<tr>
+<td>The tables of a storage that was built</td>
+<td>The storage</td>
+<td>It is collected</td>
+</tr>
+<tr>
+<td>The tables of a storage that was loaded</td>
+<td>The mapped file</td>
+<td><code>Close</code></td>
+</tr>
+<tr>
+<td>A bitmap from <code>PostingLists.Bitmap</code></td>
+<td>The mapped file. Clone it to modify it</td>
+<td><code>Close</code></td>
+</tr>
+<tr>
+<td>The results of a query</td>
+<td>The query. Every id is a copy</td>
+<td>It is collected</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Nothing that comes from a loaded storage can be modified.</strong> The mapping is read only, and writing to it kills the program.</p>
+
+<h2 id="concurrency" data-index="concurrency, inside; locks; data races">Concurrency</h2>
+<p>There is very little, on purpose:</p>
+<ul>
+<li><strong>Indexing</strong>: <code>Writer.Batch</code> shares one thing between calls, an atomic counter for the names. Whoever calls it decides how many goroutines there are.</li>
+<li><strong>Merging</strong>: <code>Writer.Merge</code> is the only place that starts goroutines, one for each pair, with a limit.</li>
+<li><strong>Searching</strong>: a query runs in the goroutine that asked for it. A storage is only read, and everything that a query changes is in its <code>QueryContext</code>.</li>
+<li><strong>Changing the index</strong>: <code>Reader</code> has a lock. Queries take it to read, for scoring and for copying each id, and never while the application has the control. So an application can close the reader from inside the loop of its results. A counter, <code>generation</code>, tells an iterator that the index it was using is gone.</li>
+</ul>
+<p>Between processes there is no lock. One writes, by agreement, and any number read files that do not change.</p>
+
+<h2 id="dependencies">Dependencies</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>For</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>RoaringBitmap/roaring/v2</code></td>
+<td>Posting lists</td>
+</tr>
+<tr>
+<td><code>tidwall/btree/v2</code></td>
+<td>The terms of each field, while building</td>
+</tr>
+<tr>
+<td><code>zeebo/xxh3</code></td>
+<td>Names of fields, checksums, repeated terms</td>
+</tr>
+<tr>
+<td><code>golang.org/x/sys</code></td>
+<td><code>mmap</code>, <code>madvise</code>, <code>renameat2</code></td>
+</tr>
+<tr>
+<td><code>alecthomas/participle/v2</code></td>
+<td>The grammar of queries</td>
+</tr>
+<tr>
+<td><code>stretchr/testify</code></td>
+<td>Tests</td>
+</tr>
+</tbody>
+</table>
+<p>There is no cgo. A new dependency needs a very good reason, and a small one is better copied, with its license.</p>
+</main>
+</body>
+</html>

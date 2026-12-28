@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fuzzy terms - textiplex</title>
+<meta name="description" content="Find words with typos: how to enable them, what counts as an edit, their limits and their cost." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="fuzzy terms; typos; Levenshtein; LevenshteinMaxK">Fuzzy terms</h1>
+<p class="lead"><code>harbour~1</code> finds words that are one letter away from <em>harbour</em>. It is off by default, because it costs more than any other thing a query can ask for.</p>
+
+<h2 id="enable">Enable it</h2>
+<pre data-example="fuzzy">reader := textiplex.Reader{
+	DefaultTokenizer: en.Tokenizer,
+	FieldTokenizers:  libraryTokenizers,
+	LevenshteinMaxK:  1, // before Reset
+}
+if err := reader.Reset(directory); err != nil {
+	fmt.Println(err)
+	return
+}
+defer reader.Close()</pre>
+<pre data-output="fuzzy">kichen~1: kitchen</pre>
+<p><code>LevenshteinMaxK</code> is the most that a query can ask for. With <code>1</code>, <code>harbour~3</code> is treated as <code>harbour~1</code>. It can be up to 3. If it is zero, <code>harbour~1</code> finds only <code>harbour</code>, and there is no error.</p>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"fmt"
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+)</pre>
+</details>
+
+<h2 id="edits" data-index="edit distance">What it finds</h2>
+<p>The number is how many letters can be changed, added or missing.</p>
+<table class="queries" data-fuzzy="1">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>harbour~1</code></td><td>One more</td><td class="result">atlas harbor</td></tr>
+<tr><td><code>kichen~1</code></td><td>One missing</td><td class="result">kitchen</td></tr>
+<tr><td><code>rumner~1</code></td><td>One changed</td><td class="result">runner</td></tr>
+<tr><td><code>hrabor~1</code></td><td>Two letters swapped are <strong>two</strong> edits, so this finds nothing</td><td class="result"><em>nothing</em></td></tr>
+<tr><td><code>title:lihgts~1</code></td><td>The same</td><td class="result"><em>nothing</em></td></tr>
+<tr><td><code>harbor~1</code></td><td>The word exists, so it is searched as it is</td><td class="result">atlas harbor</td></tr>
+</tbody>
+</table>
+<table class="queries" data-fuzzy="2">
+<thead><tr><th>Query</th><th>Finds, with two edits allowed</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>hrabor~2</code></td><td>Now the swapped letters are found</td><td class="result">atlas harbor</td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>If the exact word is in the field, only that one is used.</strong> Typos are looked for when there is nothing better.</li>
+<li><strong>It compares terms</strong>, after the tokenizer cut the endings. <code>runing~1</code> becomes <code>run</code> before looking for anything.</li>
+<li><strong>Letters outside of ASCII are two edits or more.</strong> An edit is a byte, and <em>é</em> takes two of them. The Spanish tokenizer <a href="../analysis/spanish.html">removes the accents</a>, which avoids most of it.</li>
+<li><strong>Every word of a quoted value</strong> can have that many typos.</li>
+<li>It does not apply to ranges.</li>
+</ul>
+
+<h2 id="limits" data-index="LevenshteinM">Limits</h2>
+<ul>
+<li>A fuzzy word becomes at most 10 terms in each field, <strong>the first ones in alphabetical order</strong> and not the most similar. <code>LevenshteinM</code> changes how many.</li>
+<li>Words of 60 bytes or more are only found as they are, without typos.</li>
+<li>With short words almost everything is similar. <code>cat~2</code> finds <em>at</em>, <em>car</em>, <em>hat</em> and <em>a</em>. Allow one edit from four or five letters on, and two from eight.</li>
+</ul>
+
+<h2 id="cost">What it costs</h2>
+<p>For every field that does not have the exact word, the search goes through the terms of the field that could match. It skips large parts of them, but in a field with millions of terms it takes much longer than a normal word.</p>
+<ul>
+<li><strong>Give it a field.</strong> <code>title:kichen~1</code> looks at the terms of one field, and <code>kichen~1</code> at the ones of all, numbers and dates included.</li>
+<li><strong>Try without it first.</strong> Search what the person typed. If there are no results, search again with <code>~1</code>, and say so: <em>showing results for kitchen</em>.</li>
+</ul>
+</main>
+</body>
+</html>

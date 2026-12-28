@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/RogueTeam/textiplex"
-	"github.com/RogueTeam/textiplex/storage"
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/storage"
 	"github.com/zeebo/xxh3"
 )
 
@@ -178,8 +178,8 @@ func TestRegression_FailedBuildFromKeepsStorage(t *testing.T) {
 	if err := s.BuildFrom(manyDocs("doc", 4, "alpha")...); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BuildFrom(mkDoc("x", strings.Repeat("a", 200))); err == nil {
-		t.Fatal("long token accepted")
+	if err := s.BuildFrom(mkDoc(strings.Repeat("a", 200), "x")); err == nil {
+		t.Fatal("long document id accepted")
 	}
 	if len(s.DocumentsIds) != 4 {
 		t.Fatalf("storage changed by a failed BuildFrom: %d docs", len(s.DocumentsIds))

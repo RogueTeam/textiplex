@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Reader - textiplex</title>
+<meta name="description" content="Open an index and search it: the fields of a Reader, its results, several goroutines, and changing the index while it is in use." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="Reader; Reader.QueryString">Reader</h1>
+<p class="lead">A <code>Reader</code> opens the directory of an index and answers queries. Open one when your program starts and share it.</p>
+<pre data-example="reader">reader := textiplex.Reader{
+	DefaultTokenizer: en.Tokenizer,
+	FieldTokenizers:  libraryTokenizers,
+}
+if err := reader.Reset(directory); err != nil {
+	fmt.Println(err)
+	return
+}
+defer reader.Close()
+
+ids, err := reader.QueryString(0, textiplex.SortFieldBM25, false, "+genre:novel new york")
+if err != nil {
+	fmt.Println(err) // the query does not parse
+	return
+}
+for id := range ids {
+	fmt.Printf("%s\n", id)
+}
+// END</pre>
+<pre data-output="reader">harbor
+letters
+runner</pre>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"fmt"
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+	"github.com/zeebo/xxh3"
+)</pre>
+</details>
+<p><code>directory</code> and <code>libraryTokenizers</code> are the ones of <a href="sample-library.html">the sample library</a>, which all the queries of this section search.</p>
+
+<h2 id="fields">Fields</h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DefaultTokenizer</code></td>
+<td>Cuts the values of every field that is not in <code>FieldTokenizers</code>, and the words without a field.</td>
+</tr>
+<tr>
+<td><code>FieldTokenizers</code></td>
+<td>The tokenizer of each field that needs another one, by the hash of its name.</td>
+</tr>
+<tr>
+<td><code>AllField</code></td>
+<td>Makes the words without a field search <a href="#all-field">only in one</a>.</td>
+</tr>
+<tr>
+<td><code>LevenshteinMaxK</code>, <code>LevenshteinM</code></td>
+<td>Turn on <a href="fuzzy.html">fuzzy terms</a>. Set them before <code>Reset</code>.</td>
+</tr>
+<tr>
+<td><code>Storage</code>, <code>Searcher</code></td>
+<td>The open index, for <a href="queries-in-code.html">queries in code</a>. <code>Reset</code> fills them.</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="tokenizers" data-index="FieldTokenizers; DefaultTokenizer">Tokenizers</h2>
+<p>A query finds the terms that its own words turn into, so <strong>each field has to be analyzed as when it was indexed</strong>. Nothing checks it, and a mistake looks like a search without results.</p>
+<p>A good way to avoid it is to have the list of fields in one place and use it on both sides:</p>
+<pre data-lang="go">// Every field that is not English text
+var tokenizers = map[uint64]tokenizer.Tokenizer{
+	xxh3.HashString("genre"): keyword.Tokenizer,
+	xxh3.HashString("year"):  integer.Tokenizer,
+	xxh3.HashString("added"): date.Tokenizer,
+}</pre>
+<p>The <a href="../indexing/fields.html#kinds">table of fields</a> has the tokenizer of each constructor.</p>
+
+<h2 id="search">Search</h2>
+<pre data-lang="go">QueryString(skip uint, field SortField, reverse bool, qstr string) (docIds iter.Seq[[]byte], err error)</pre>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>skip</code></td>
+<td>How many results to leave out from the beginning, for <a href="sorting.html#paging">pages</a>.</td>
+</tr>
+<tr>
+<td><code>field</code></td>
+<td><code>textiplex.SortFieldBM25</code> for the most relevant first, or <a href="sorting.html">a field to sort by</a>.</td>
+</tr>
+<tr>
+<td><code>reverse</code></td>
+<td>The other way around.</td>
+</tr>
+<tr>
+<td><code>qstr</code></td>
+<td>The query, in the <a href="query-language.html">query language</a>.</td>
+</tr>
+</tbody>
+</table>
+<p>The error is almost always a query that does not parse. The other one is a reader that is not open.</p>
+
+<h2 id="results" data-index="results; iterator; ids, of the results">Results</h2>
+<p>The results are an iterator of ids:</p>
+<ul>
+<li><strong>Nothing runs until you range over it.</strong> The search happens at that moment, and it happens again if you range twice.</li>
+<li><strong>Stop when you have enough.</strong> All the matches are ranked, but an id is only read if you take it.</li>
+<li><strong>Each id is a copy.</strong> You can keep it, and also change it.</li>
+<li><strong>There is no score.</strong> If you need it, <a href="queries-in-code.html#scores">build the search in code</a>.</li>
+</ul>
+<p>To have them in a slice:</p>
+<pre data-example="collect">ids, err := reader.QueryString(0, textiplex.SortFieldBM25, false, "genre:novel")
+if err != nil {
+	fmt.Println(err)
+	return
+}
+all := slices.Collect(ids) // every id is a copy, safe to keep
+fmt.Println(len(all), "novels")
+// END</pre>
+
+<h2 id="all-field" data-index="AllField; default field">Words without a field</h2>
+<p>A word without a field, like <code>clara</code>, is searched in every field. With <code>AllField</code> it is searched only in the one you say, and cut with the tokenizer of that field. The other fields are still there, by name:</p>
+<pre data-example="allField">reader := openLibrary()
+defer reader.Close()
+
+show(reader, "clara")
+reader.AllField = xxh3.HashString("title")
+show(reader, "clara")
+show(reader, "author:clara")</pre>
+<pre data-output="allField">clara: harbor kitchen
+clara:
+author:clara: harbor kitchen</pre>
+<p>If your documents have a text with everything that people search for, this is the way to make it the default. It is also faster, since there is only one field to look at.</p>
+
+<h2 id="concurrency" data-index="concurrency, searching; thread safety">Several goroutines</h2>
+<p>A reader can be used from any number of goroutines, and every search uses one. <code>Reset</code> and <code>Close</code> wait for the ones that are reading the index.</p>
+<p>Do not copy a <code>Reader</code>. Share a pointer.</p>
+
+<h2 id="reset" data-index="Reader.Reset; reopening an index">Change the index while it is in use</h2>
+<p><code>Reset</code> closes the index that is open and opens the one in the directory. Use it after a <a href="../indexing/writer.html#later">merge</a>, or to <a href="../indexing/updates.html#swap">change to a new index</a>.</p>
+<ul>
+<li>It takes milliseconds, whatever the size of the index. The searches that arrive meanwhile wait.</li>
+<li>A search whose results are still being read stops early, instead of reading an index that is not there. You can call <code>Reset</code> even from inside of that loop.</li>
+<li>The directory must have <strong>exactly one segment</strong>. If it has none, or more than one, <code>Reset</code> returns an error.</li>
+</ul>
+<aside class="careful">
+<strong>If Reset fails, the reader is closed</strong>
+<p>It closes the previous index before opening the new one. If the new one cannot be opened, there is nothing to search until a <code>Reset</code> works. When that matters, open the new directory with another <code>Reader</code> first, and use <code>Reset</code> once you know that it is good. <a href="../indexing/updates.html#swap">This example</a> does it.</p>
+</aside>
+
+<h2 id="close" data-index="Reader.Close">Close</h2>
+<p><code>Close</code> releases the file. After it, queries return an error. The ids you kept are still valid. What you took from <code>reader.Storage</code> is not: terms, positions and everything else in there point into the file.</p>
+</main>
+</body>
+</html>

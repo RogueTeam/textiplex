@@ -3,7 +3,7 @@ package query
 import (
 	"os"
 
-	"github.com/RogueTeam/textiplex/fastlog"
+	"github.com/RogueTeam/textiplex/v2/fastlog"
 )
 
 const (

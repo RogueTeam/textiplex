@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Other packages - textiplex</title>
+<meta name="description" content="Reference of pool, numeric, levenshtein and the small internal packages." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="pool, package; numeric, package; levenshtein, package">Other packages</h1>
+<p class="lead">The small ones. An application uses <code>pool</code>, and sometimes <code>numeric</code>.</p>
+
+<h2 id="pool" data-index="Pool">pool</h2>
+<pre data-example="pool.Pool">// Reduces memory fragmentation by creating data in larger pages
+type Pool[T any] struct {
+	pageSize int
+	data     []T
+}</pre>
+<pre data-example="pool.New">func New[T any](pageSize int) (p *Pool[T])</pre>
+<pre data-example="pool.Pool.Get">func (p *Pool[T]) Get() (v *T)</pre>
+<p>Returns a new value, always empty, from a page of <code>pageSize</code> of them. There is nothing to give back. It is not safe for several goroutines. <a href="../indexing/batches.html#pools">Pools</a>.</p>
+
+<h2 id="numeric" data-index="encoding of numbers; PutSortableInteger; PutSortableFloat">numeric</h2>
+<p>How numbers become terms: 8 bytes whose order is the order of the numbers. You need it to build <a href="../searching/queries-in-code.html#clauses">ranges in code</a> and to read the values of a field.</p>
+<pre data-example="numeric.PutSortableInteger">// Encodes a int64 so negative numbers can still be sorted before
+func PutSortableInteger[T constraints.Signed](dst []byte, v T)</pre>
+<pre data-example="numeric.DecodeInteger">func DecodeInteger(src []byte) int64</pre>
+<pre data-example="numeric.PutSortableUnsignedInteger">// Encodes an unsigned integer as 8 big-endian bytes. Unlike signed integers no
+// bit flipping is needed: big-endian unsigned values already sort by bytes in
+// numeric order, which is what range queries and field sorting rely on.
+func PutSortableUnsignedInteger[T constraints.Unsigned](dst []byte, v T)</pre>
+<pre data-example="numeric.DecodeUnsignedInteger">func DecodeUnsignedInteger(src []byte) uint64</pre>
+<pre data-example="numeric.PutSortableFloat">// Encodes a float64 so negative numbers can still be sorted before
+func PutSortableFloat[T constraints.Float](dst []byte, v T)</pre>
+<pre data-example="numeric.DecodeFloat">func DecodeFloat(src []byte) float64</pre>
+<p><code>dst</code> needs at least 8 bytes. A time is the integer <code>UnixNano()</code>, and a duration is its nanoseconds.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Encoding</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unsigned</td>
+<td>The 8 bytes, the most significant one first</td>
+</tr>
+<tr>
+<td>Signed</td>
+<td>The same, with the first bit changed, so that negatives go before</td>
+</tr>
+<tr>
+<td>Float</td>
+<td>Positives with the first bit set, negatives with every bit changed</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="levenshtein">levenshtein</h2>
+<pre data-example="levenshtein.New">func New(k, m int, keyword []byte, tokens storage.Tokens) *Levenshtein</pre>
+<p>It returns <code>nil</code>, which finds nothing, if <code>k</code> is more than <code>MaxK</code> or the word is too long.</p>
+<pre data-example="levenshtein.Levenshtein.Matches">// Matches yields every term within edit distance k of the keyword, in ascending
+// key order, capped at m. The yielded slice aliases the tree's stored key; copy
+// it if you need to retain or mutate it.
+//
+// On the nil automaton New returns for parameters it does not support (k above
+// MaxK, a keyword of MaxLevenshteinLength bytes or more) Matches yields nothing,
+// so a long fuzzy query term matches no term instead of crashing the query.
+func (a *Levenshtein) Matches() iter.Seq[*storage.Token]</pre>
+<pre data-example="levenshtein.MaxK">const (
+	MaxLevenshteinLength = 60
+	// Largest edit distance New supports.
+	MaxK     = 3
+	DefaultK = 1
+	DefaultM = 10
+)</pre>
+<pre data-example="levenshtein.LevenshteinMatch">// LevenshteinMatch reports whether the edit distance between s1 and s2 is &lt;= k.
+// Max supported k is 3. Strings longer than MaxLevenshteinLength return false
+// to prevent DoS via large allocation.
+func LevenshteinMatch(s1, s2 []byte, k int) bool</pre>
+<pre data-example="levenshtein.Levenshtein">// Levenshtein intersects a Levenshtein automaton (fixed target keyword, max
+// edit distance K) with a byte-sorted tidwall BTreeG[[]byte].
+//
+// The tree MUST be ordered by bytes.Compare. The whole skip strategy relies on
+// the automaton's byte ordering matching the tree's key ordering.
+type Levenshtein struct {
+	k       int
+	m       int // max results; &lt;=0 means unlimited
+	keyword []byte
+	tokens  storage.Tokens
+}</pre>
+<p>The rest are the pieces of the automaton: <code>State</code>, <code>Start</code>, <code>Step</code>, <code>Accept</code>, <code>Dead</code>, <code>SmallestTransition</code> and <code>NextSeek</code>.</p>
+<pre data-example="levenshtein.State">// State is the edit-distance DP row used as the automaton State:
+//
+//	State[i] = min edits to align the input consumed so far against keyword[:i]
+//
+// Values are clamped to k+1 ("too far"). The automaton consumes the *dictionary
+// term* one byte at a time; the keyword is fixed. Each distinct row is a DFA
+// State; we compute rows lazily instead of materializing the DFA.
+type State []uint8</pre>
+<pre data-example="levenshtein.Levenshtein.NextSeek">// NextSeek: smallest term strictly greater than key that the automaton can
+// still follow. stack[i] is the (non-dead) state after consuming key[:i].
+//
+//   - matched &lt; len(key): key[matched] dead-ended; need a byte &gt; key[matched]
+//     here, else backtrack to an earlier position.
+//   - matched == len(key): key fully consumed; try to extend with any byte,
+//     else backtrack.
+//
+// Walking deepest-to-shallowest yields the smallest valid successor (it shares
+// the longest possible prefix with key), so no candidate term is ever skipped.
+func (a *Levenshtein) NextSeek(stack []State, key []byte, matched int) []byte</pre>
+
+<h2 id="internal">Internal</h2>
+
+<h3 id="fastlog">fastlog</h3>
+<pre data-example="fastlog.Ln">// Based on https://quadst.rip/ln-approx
+func Ln(x float32) float32</pre>
+<p>The logarithm of the <a href="../searching/ranking.html#rely">ranking</a>, with an error below 0.0005.</p>
+
+<h3 id="pointers">pointers</h3>
+<pre data-example="pointers.UnsafeSliceBytes">func UnsafeSliceBytes[T any](s []T) (b []byte)</pre>
+<pre data-example="pointers.UnsafeValueBytes">func UnsafeValueBytes[T any](v *T) (s []byte)</pre>
+<p>A structure or a slice of them as the bytes it has in memory, which is how they are written to the file. The slice cannot be empty.</p>
+
+<h3 id="the-rest">The rest</h3>
+<ul>
+<li><code>constraints</code>: the integers and floats that the generic functions take.</li>
+<li><code>watermark</code>: the answer of <code>Reader.QueryString</code> to a query that asks whether it is textiplex.</li>
+<li><code>options</code>, <code>tuple</code>: not used today.</li>
+</ul>
+</main>
+</body>
+</html>

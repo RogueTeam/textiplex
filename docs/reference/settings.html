@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Settings - textiplex</title>
+<meta name="description" content="Every option with its default value, environment variables, build tags and constants." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="settings; options; default values; environment variables">Settings</h1>
+<p class="lead">There are no configuration files. The options are fields of the structures, and their zero value is always a good default.</p>
+
+<h2 id="writer">Writer</h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>If it is zero</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Directory</code>, <code>TemporaryDirectory</code></td>
+<td>They are required</td>
+</tr>
+<tr>
+<td><code>MaxWorkers</code></td>
+<td>One merge per CPU: <code>textiplex.DefaultMaxWorkers</code></td>
+</tr>
+<tr>
+<td><code>VerifySegments</code></td>
+<td>Segments are not checked before merging</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="reader">Reader</h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>If it is zero</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DefaultTokenizer</code></td>
+<td>Values are searched whole, like keywords</td>
+</tr>
+<tr>
+<td><code>FieldTokenizers</code></td>
+<td>Every field uses the default one</td>
+</tr>
+<tr>
+<td><code>AllField</code></td>
+<td>Words without a field are searched in all of them</td>
+</tr>
+<tr>
+<td><code>LevenshteinMaxK</code></td>
+<td><a href="../searching/fuzzy.html">Fuzzy terms</a> are off</td>
+</tr>
+<tr>
+<td><code>LevenshteinM</code></td>
+<td>10 terms for each fuzzy one</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="searcher">Searcher</h2>
+<p><code>reader.Searcher</code>, after each <code>Reset</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>If it is zero</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>BM25Saturation</code></td>
+<td>1.2, <code>query.DefaultSaturation</code></td>
+</tr>
+<tr>
+<td><code>BM25LengthPenalty</code></td>
+<td>0.75, <code>query.DefaultLengthPenalty</code></td>
+</tr>
+<tr>
+<td><code>ForceSimd</code></td>
+<td>The normal version of the ranking</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="environment" data-index="FORCE_SIMD; TEST_HEAVY; WIKIPEDIA_FILENAME">Environment</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FORCE_SIMD</code></td>
+<td>With any value, uses AVX2 to rank, in a program built <a href="../operating/performance.html#simd">with the tag</a></td>
+</tr>
+</tbody>
+</table>
+<p>The rest are for the tests of textiplex:</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TEST_HEAVY=1</code></td>
+<td>Runs the benchmark that indexes Wikipedia</td>
+</tr>
+<tr>
+<td><code>WIKIPEDIA_FILENAME</code></td>
+<td>The file with its articles, one JSON per line</td>
+</tr>
+<tr>
+<td><code>CUSTOM_BM25_INDEX</code>, <code>INDEX_PATH</code>, <code>QUERY_STRING</code>, <code>ALLFIELD_NAME</code>, <code>DEFAULT_TOKENIZER</code>, <code>FIELD_TOKENIZERS</code></td>
+<td>Benchmarks of a query of yours in an index of yours. <a href="../maintainers/measuring.html#custom">Measuring</a></td>
+</tr>
+</tbody>
+</table>
+<p>Go has its own that matter here: <code>GOMEMLIMIT</code>, to <a href="../operating/memory.html#indexing">limit the memory</a> while indexing, and <code>TMPDIR</code>.</p>
+
+<h2 id="build" data-index="build tags; simd, build tag">Build</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GOEXPERIMENT=simd</code>, <code>-tags simd</code></td>
+<td>Includes the AVX2 version of the ranking</td>
+</tr>
+</tbody>
+</table>
+<p>There is no cgo.</p>
+
+<h2 id="constants">Constants</h2>
+<table>
+<thead>
+<tr>
+<th>Constant</th>
+<th>Value</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>storage.MaxRawValueSize</code></td>
+<td>128</td>
+<td>Bytes of an id or a term</td>
+</tr>
+<tr>
+<td><code>storage.MaxDocuments</code></td>
+<td>4,294,967,295</td>
+<td>Documents in a file</td>
+</tr>
+<tr>
+<td><code>query.MaxPhraseTerms</code></td>
+<td>32</td>
+<td>Terms of a phrase that are ranked</td>
+</tr>
+<tr>
+<td><code>levenshtein.MaxK</code></td>
+<td>3</td>
+<td>Typos of a fuzzy term</td>
+</tr>
+<tr>
+<td><code>levenshtein.MaxLevenshteinLength</code></td>
+<td>60</td>
+<td>Bytes from which a term cannot be fuzzy</td>
+</tr>
+<tr>
+<td><code>levenshtein.DefaultM</code></td>
+<td>10</td>
+<td>Terms that a fuzzy one becomes</td>
+</tr>
+<tr>
+<td><code>storage.FrequenciesPerBlock</code></td>
+<td>64</td>
+<td>Token frequencies in a block of positions</td>
+</tr>
+</tbody>
+</table>
+<p>The first and the last are part of the file format. Changing them means <a href="../extending/new-format.html">a new version</a> of it.</p>
+</main>
+</body>
+</html>

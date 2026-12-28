@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Product catalog - textiplex</title>
+<meta name="description" content="The search of a shop: words in the name and the description, filters by brand, category and price, sorting, and facets." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="products; e-commerce; filters, in a shop; catalog">Product catalog</h1>
+<p class="lead">People type a few words, choose a brand and a maximum price, and sort by price or by relevance. This is the complete code for it.</p>
+
+<h2 id="index">Index the products</h2>
+<pre data-example="Product">type Product struct {
+	ID, Name, Description string
+	Brand                 string
+	Categories            []string
+	Price                 int // in cents
+	InStock               bool
+}</pre>
+<pre data-example="func:indexProducts">// indexProducts writes the catalog as a new index in directory.
+func indexProducts(directory string, products []Product) (err error) {
+	tokens := pool.New[storage.TokenDefinition](4096)
+	defs := pool.New[storage.FieldDefinition](1024)
+	batch := fields.NewBatch(len(products))
+	for _, product := range products {
+		name, description := defs.Get(), defs.Get()
+		size := fields.TextFieldWithPositions(name, tokens, "name", []byte(product.Name), en.Tokenizer)
+		size += fields.TextField(description, tokens, "description", []byte(product.Description), en.Tokenizer)
+
+		brand, price, stock := defs.Get(), defs.Get(), defs.Get()
+		size += fields.KeywordField(brand, tokens, "brand", []byte(product.Brand))
+		size += fields.IntegerField(price, tokens, "price", product.Price)
+		size += fields.KeywordField(stock, tokens, "stock", strconv.AppendBool(nil, product.InStock))
+
+		document := []*storage.FieldDefinition{name, description, brand, price, stock}
+		for _, category := range product.Categories {
+			field := defs.Get()
+			size += fields.KeywordField(field, tokens, "category", []byte(category))
+			document = append(document, field)
+		}
+		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(product.ID)}, size, document...)
+	}
+	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: os.TempDir()}
+	if err = writer.Batch(batch); err != nil {
+		return err
+	}
+	return writer.Merge()
+}</pre>
+<pre data-example="productTokenizers">var productTokenizers = map[uint64]tokenizer.Tokenizer{
+	xxh3.HashString("brand"):    keyword.Tokenizer,
+	xxh3.HashString("category"): keyword.Tokenizer,
+	xxh3.HashString("stock"):    keyword.Tokenizer,
+	xxh3.HashString("price"):    integer.Tokenizer,
+}</pre>
+<ul>
+<li>The name has <a href="../indexing/positions.html">positions</a>, so that <em>oak chair</em> puts first the products with the two words together. The description does not: it is long, and nobody looks for exact phrases in it.</li>
+<li>The price is an integer, <a href="../indexing/numbers.html#money">in cents</a>.</li>
+<li>A product has a <a href="../indexing/fields.html#several-values">definition for each category</a>.</li>
+<li>The catalog is written from scratch each time. For a few hundred thousand products it takes seconds, and it is <a href="../indexing/updates.html#swap">the simplest way</a> of having no differences with the database.</li>
+</ul>
+
+<h2 id="search">Search</h2>
+<pre data-example="ProductSearch">// ProductSearch is what the page of the shop sends.
+type ProductSearch struct {
+	Text      string
+	Brand     string
+	Category  string
+	MaxPrice  int // in cents, zero for any
+	ByPrice   bool
+	Skip, Max int
+}</pre>
+<pre data-example="func:Run">func (s ProductSearch) Run(reader *textiplex.Reader) (ids []string, err error) {
+	// Conditions do not count for the order: their weight is zero
+	conditions := []string{"+stock:true;0"}
+	if s.Brand != "" {
+		conditions = append(conditions, "+brand:"+strconv.Quote(s.Brand)+";0")
+	}
+	if s.Category != "" {
+		conditions = append(conditions, "+category:"+strconv.Quote(s.Category)+";0")
+	}
+	if s.MaxPrice &gt; 0 {
+		conditions = append(conditions, fmt.Sprintf("+price:&lt;=%d;0", s.MaxPrice))
+	}
+	text := strings.Join(conditions, " ")
+	if strings.TrimSpace(s.Text) != "" {
+		// The words can be in the name, where they count more, or in the description
+		typed := SearchBox(s.Text, false)
+		text += " &amp;&amp; name:" + typed + ";3 description:" + typed
+	}
+
+	sort := textiplex.SortFieldBM25
+	if s.ByPrice {
+		sort = textiplex.SortField(xxh3.HashString("price"))
+	}
+	found, err := reader.QueryString(uint(s.Skip), sort, false, text)
+	if err != nil {
+		return nil, err
+	}
+	for id := range found {
+		if ids = append(ids, string(id)); len(ids) == s.Max {
+			break
+		}
+	}
+	return ids, nil
+}</pre>
+<pre data-example="products">for _, search := range []ProductSearch{
+	{Text: "dining chair", Max: 10},
+	{Text: "chair", MaxPrice: 10000, Max: 10},
+	{Category: "dining", ByPrice: true, Max: 10},
+	{Text: "light", Brand: "Kaza", Max: 1},
+} {
+	ids, err := search.Run(&amp;reader)
+	fmt.Println(ids, err)
+}
+// END</pre>
+<pre data-output="products">[chair-1 table-1 chair-2] &lt;nil&gt;
+[chair-2] &lt;nil&gt;
+[chair-1 table-1] &lt;nil&gt;
+[chair-2] &lt;nil&gt;</pre>
+<p>The second search shows how the parts work together:</p>
+<pre data-lang="text">+stock:true;0 +price:&lt;=10000;0 &amp;&amp; name:"chair";3 description:"chair"</pre>
+<ul>
+<li>Before <code>&amp;&amp;</code>, what the product must meet. A <a href="../searching/ranges.html#filters">weight of zero</a> keeps it out of the ranking.</li>
+<li>After it, the words. They are looked for in both fields, and <a href="../searching/ranking.html#boosts">three times more important</a> in the name.</li>
+<li><code>&amp;&amp;</code> is what makes the words required. Without it they would only change the order, because there are conditions with <code>+</code>.</li>
+</ul>
+<p><code>SearchBox</code> is <a href="../searching/user-input.html#quote">this function</a>, and <code>strconv.Quote</code> does the same for values that have to stay exact, like the name of a brand.</p>
+
+<h2 id="facets">Counts next to the filters</h2>
+<p><em>Norda (12), Kaza (7)</em>. Count the results by the values of a field, with the code of <a href="../searching/queries-in-code.html#facets">facets</a>. Leave the filter of that field out of the query when you do it, or the only brand with results will be the chosen one.</p>
+
+<h2 id="improve">Improvements</h2>
+<ul>
+<li><strong>Popular products first.</strong> Relevance does not know what sells. If the catalog fits in one batch, insert the products from the most to the least sold, and <a href="../searching/sorting.html#ties">ties</a> go to the first one. For more than ties, <a href="../extending/new-score.html">add points for the sales</a>.</li>
+<li><strong>Codes.</strong> People paste references like <code>NV-101</code>. Index them as a keyword and add <code>code:"NV-101"</code> to the search, with a high weight.</li>
+<li><strong>Words that mean the same.</strong> <em>Sofa</em> and <em>couch</em>, with <a href="../analysis/custom.html#synonyms">synonyms</a>.</li>
+<li><strong>While typing.</strong> <a href="autocomplete.html">Autocomplete</a>.</li>
+</ul>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/integer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/keyword"
+	"github.com/zeebo/xxh3"
+)</pre>
+</details>
+</main>
+</body>
+</html>

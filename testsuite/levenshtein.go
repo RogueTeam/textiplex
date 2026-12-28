@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/RogueTeam/textiplex/levenshtein"
-	"github.com/RogueTeam/textiplex/storage"
+	"github.com/RogueTeam/textiplex/v2/levenshtein"
+	"github.com/RogueTeam/textiplex/v2/storage"
 	"github.com/tidwall/btree/v2"
 )
 

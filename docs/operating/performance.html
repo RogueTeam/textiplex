@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Performance - textiplex</title>
+<meta name="description" content="What makes indexing and searching fast or slow, in the order in which it is worth looking at." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="performance; speed; slow queries">Performance</h1>
+<p class="lead">textiplex is fast without tuning anything. When something is slow, it is almost always one of the things on this page.</p>
+
+<h2 id="indexing" data-index="indexing, speed of">Indexing</h2>
+<p>With one goroutine and a collection of technical documentation, the time goes like this:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cutting the texts into words</td>
+<td>half</td>
+</tr>
+<tr>
+<td>Building and writing the segments</td>
+<td>a third</td>
+</tr>
+<tr>
+<td>Merging</td>
+<td>the rest</td>
+</tr>
+</tbody>
+</table>
+<p>So, in this order:</p>
+<ol>
+<li><strong>One goroutine per CPU</strong>, each with its own batches. The first two parts are divided among them. <a href="../indexing/writer.html#concurrency">Here is the code</a>.</li>
+<li><strong>Bigger batches</strong>, as far as <a href="../indexing/batches.html#size">your memory allows</a>. They make fewer segments, and each time the number of segments halves there is one less round of merging.</li>
+<li><strong>A fast disk</strong> for the directory of the index. Every segment is synced to disk before going on, so a slow disk is noticed with many small segments.</li>
+<li><strong>Index less.</strong> Do not index what nobody searches. <a href="../indexing/text.html#stop-words">Stop words</a> are a good part of any text, and <a href="../indexing/positions.html#cost">positions</a> make a field two or three times larger.</li>
+</ol>
+<p>If the program also reads or parses the documents, measure that first. Reading JSON or asking a database usually takes longer than indexing.</p>
+
+<h2 id="searching">Searching</h2>
+<p>A search costs what its lists cost: <strong>how many documents have the words that you ask for</strong>. A word in ten documents takes microseconds, with any size of index. Two words that are in all of a million documents have two million entries to read and a million scores to sort.</p>
+<table>
+<thead>
+<tr>
+<th>Fast</th>
+<th>Slow</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rare words, codes, ids</td>
+<td>Words that every document has</td>
+</tr>
+<tr>
+<td><code>+a +b</code>: only the documents with both are ranked</td>
+<td><code>a b</code>: every document with any of them</td>
+</tr>
+<tr>
+<td><code>title:fox</code></td>
+<td><code>fox</code>, in an index with many fields: it looks in all of them</td>
+</tr>
+<tr>
+<td>Exact values, ranges with few values</td>
+<td><a href="../searching/ranges.html#cost">Ranges with thousands of different values</a></td>
+</tr>
+<tr>
+<td></td>
+<td><a href="../searching/fuzzy.html#cost">Fuzzy terms</a>, much more than the rest</td>
+</tr>
+<tr>
+<td></td>
+<td><a href="../searching/phrases.html">Phrases</a> of very common words</td>
+</tr>
+</tbody>
+</table>
+<p>What to do about it:</p>
+<ol>
+<li><strong>Ask for all the words</strong> and not for any of them, if it makes sense for your documents.</li>
+<li><strong>Set <code>AllField</code></strong>, or write the fields, if your documents have many. A word without a field is searched in each one.</li>
+<li><strong>Give filters a weight of zero.</strong> They are not scored, which is most of their cost.</li>
+<li><strong>Round numbers and dates</strong> before indexing them.</li>
+<li><strong>Compile once</strong> <a href="../searching/queries-in-code.html#compile">the queries that repeat</a>. For rare words, reading the query takes longer than searching.</li>
+<li><strong>Try fuzzy terms only when there are no results.</strong></li>
+</ol>
+<p>Taking 10 results or 1,000 is almost the same. Finding and ranking all of them is the work, and reading an id is nothing.</p>
+<p>One search uses one CPU. With more CPUs you answer more searches at the same time, but not each of them faster.</p>
+
+<h2 id="cold" data-index="cold cache; warming up; first search, slow">The first search</h2>
+<p>An index is not read when it is opened. The first searches bring from disk what they need, and take longer. If that matters, read the file once when starting:</p>
+<pre data-lang="sh">cat /var/lib/myapp/index/*.seg &gt; /dev/null</pre>
+<p>It only helps if the index <a href="memory.html#reading">fits in memory</a>.</p>
+
+<h2 id="measure" data-index="profiling">Measure</h2>
+<p>Go has all you need. In a program that is running, <code>net/http/pprof</code> shows where the time goes. To compare two ways of doing something, write a benchmark with your own documents:</p>
+<pre data-lang="go">func BenchmarkSearch(b *testing.B) {
+	for b.Loop() {
+		ids, err := reader.QueryString(0, textiplex.SortFieldBM25, false, `+"oak chair"`)
+		if err != nil {
+			b.Fatal(err)
+		}
+		for range ids {
+			break // the first result: everything is found and ranked by then
+		}
+	}
+}</pre>
+<p>The <a href="https://github.com/RogueTeam/textiplex#benchmarks">README</a> has the measurements of textiplex, with their code.</p>
+
+<h2 id="simd" data-index="AVX2; SIMD; FORCE_SIMD">SIMD</h2>
+<p>There is a version of the ranking with AVX2 instructions. It is experimental and off by default, because it is not always faster: on the last machine where it was measured it was a quarter slower than the normal one. To try it on yours, compile with the experiment and the tag, and set the variable:</p>
+<pre data-lang="sh">GOEXPERIMENT=simd go build -tags simd .
+FORCE_SIMD=1 ./myapp</pre>
+<p>Its scores are approximate, with differences below 0.1%, so two results that are almost tied can change places.</p>
+</main>
+</body>
+</html>

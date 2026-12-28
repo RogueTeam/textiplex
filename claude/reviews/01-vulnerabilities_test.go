@@ -20,11 +20,11 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/RogueTeam/textiplex"
-	"github.com/RogueTeam/textiplex/fields"
-	"github.com/RogueTeam/textiplex/storage"
-	"github.com/RogueTeam/textiplex/tokenizer"
-	"github.com/RogueTeam/textiplex/tokenizer/keyword"
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/keyword"
 	"github.com/zeebo/xxh3"
 )
 
@@ -717,28 +717,37 @@ func TestRegression_Version1FilesStillLoad(t *testing.T) {
 
 // ------------------------------------------- 4. silent truncation (data) ----
 
-// Was: values over 128 bytes were cut short, making them unsearchable and
-// merging distinct values. Now BuildFrom (and so Writer.Batch) refuses them.
-func TestRegression_LongValuesRejected(t *testing.T) {
+// Was: document ids over 128 bytes were cut short, so two of them could become the
+// same one. Now BuildFrom (and so Writer.Batch) refuses them. Tokens that long are
+// cut on purpose: rejecting them made one odd word lose its complete batch.
+func TestRegression_LongValues(t *testing.T) {
 	long := strings.Repeat("a", storage.MaxRawValueSize+1)
 	exact := strings.Repeat("b", storage.MaxRawValueSize)
 
 	var s storage.Storage
-	if err := s.BuildFrom(mkDoc("id", long)); !errors.Is(err, storage.ErrValueTooLong) {
-		t.Fatalf("long token: err=%v", err)
+	if err := s.BuildFrom(mkDoc(long, "x")); !errors.Is(err, storage.ErrValueTooLong) {
+		t.Fatalf("long doc id: err=%v", err)
 	}
 	if s.DocumentsIds != nil {
 		t.Fatal("failed BuildFrom left documents behind")
 	}
-	if err := s.BuildFrom(mkDoc(long, "x")); !errors.Is(err, storage.ErrValueTooLong) {
-		t.Fatalf("long doc id: err=%v", err)
+	if err := s.BuildFrom(mkDoc("id", long)); err != nil {
+		t.Fatalf("long token: err=%v", err)
+	}
+	for _, field := range s.Fields.Map {
+		if _, found := field.Tokens.GetString(long[:storage.MaxRawValueSize]); !found || len(field.Tokens) != 1 {
+			t.Fatalf("a long token must be found by its first %d bytes", storage.MaxRawValueSize)
+		}
+	}
+	if err := s.Verify(); err != nil {
+		t.Fatal(err)
 	}
 	if err := s.BuildFrom(mkDoc(exact, exact)); err != nil {
 		t.Fatalf("128-byte values must be accepted: %v", err)
 	}
 
 	w := &textiplex.Writer{Directory: t.TempDir(), TemporaryDirectory: t.TempDir()}
-	if err := w.Batch(mkBatch(mkDoc("id", long))); !errors.Is(err, storage.ErrValueTooLong) {
+	if err := w.Batch(mkBatch(mkDoc(long, "x"))); !errors.Is(err, storage.ErrValueTooLong) {
 		t.Fatalf("Writer.Batch err=%v", err)
 	}
 }

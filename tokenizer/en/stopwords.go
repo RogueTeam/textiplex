@@ -1,6 +1,6 @@
 package en
 
-import "github.com/RogueTeam/textiplex/tokenizer"
+import "github.com/RogueTeam/textiplex/v2/tokenizer"
 
 var Stopwords = tokenizer.BuildStopWords(
 	// articles

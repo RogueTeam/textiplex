@@ -7,13 +7,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/RogueTeam/textiplex/dorks"
-	"github.com/RogueTeam/textiplex/storage"
-	"github.com/RogueTeam/textiplex/testsuite"
-	"github.com/RogueTeam/textiplex/tokenizer"
-	"github.com/RogueTeam/textiplex/tokenizer/en"
-	es "github.com/RogueTeam/textiplex/tokenizer/es"
-	"github.com/RogueTeam/textiplex/tokenizer/integer"
+	"github.com/RogueTeam/textiplex/v2/dorks"
+	"github.com/RogueTeam/textiplex/v2/query"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/testsuite"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+	es "github.com/RogueTeam/textiplex/v2/tokenizer/es"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/integer"
 	"github.com/stretchr/testify/assert"
 	"github.com/zeebo/xxh3"
 )
@@ -136,6 +137,54 @@ func TestCompilePhraseExpandsToTerms(t *testing.T) {
 
 	got := testsuite.SpanishMatchedSet(t, `"Obras Publicas"`, s)
 	assertions.Equal([]string{"both", "one"}, got, "any term of the phrase matches as a Should")
+}
+
+// A value of several terms is also a phrase of its clause, next to a keyword per
+// term. Phrases only score, so they are no condition and MustNots have none.
+func TestCompilePhrases(t *testing.T) {
+	title, body := xxh3.HashString("title"), xxh3.HashString("body")
+
+	type Test struct {
+		query    string
+		allField uint64
+		musts    []query.Phrase
+		shoulds  []query.Phrase
+	}
+	terms := func(words ...string) (out [][]byte) {
+		for _, word := range words {
+			out = append(out, []byte(word))
+		}
+		return out
+	}
+	tests := []Test{
+		{query: `"New York"`, shoulds: []query.Phrase{{Boost: 1, Terms: terms("new", "york")}}},
+		{query: `"New York"`, allField: body, shoulds: []query.Phrase{{FieldHash: body, Boost: 1, Terms: terms("new", "york")}}},
+		{query: `+title:"New York City";2.5`, musts: []query.Phrase{{FieldHash: title, Boost: 2.5, Terms: terms("new", "york", "city")}}},
+		{query: `ID-001 +"a b" "c d"`, musts: []query.Phrase{{Boost: 1, Terms: terms("a", "b")}},
+			shoulds: []query.Phrase{{Boost: 1, Terms: terms("id", "001")}, {Boost: 1, Terms: terms("c", "d")}}},
+		{query: `new york title:new title:york`},
+		{query: `"york" title:"york" ""`},
+		{query: `-"new york" -title:"new york"`},
+		{query: `title:>"new york"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.query, func(t *testing.T) {
+			assertions := assert.New(t)
+			parsed, err := dorks.Parse(strings.NewReader(tc.query))
+			if !assertions.NoError(err) {
+				return
+			}
+			q := parsed.Compile(tc.allField, en.Tokenizer, nil)[0]
+			for i, clause := range []*query.Clause{&q.Musts, &q.Shoulds, &q.MustNots} {
+				var got []query.Phrase
+				for _, phrase := range clause.Phrases {
+					got = append(got, *phrase)
+				}
+				assertions.Equal([][]query.Phrase{tc.musts, tc.shoulds, nil}[i], got)
+				assertions.Equal(len(clause.Keywords)+len(clause.FieldKeywords)+len(clause.FieldRanges), clause.Count())
+			}
+		})
+	}
 }
 
 // THE critical case for the design question: Musts are analyzed too. If they

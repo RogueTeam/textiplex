@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Installation - textiplex</title>
+<meta name="description" content="What textiplex needs, how to add it to a program, and how to move from v1." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="installation; requirements; go get">Installation</h1>
+<p class="lead">textiplex is a Go library. There is no server to run and nothing else to install: you import it, and your program writes and searches its own index files.</p>
+
+<h2 id="requirements" data-index="Linux; Go version">What it needs</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Linux</strong></td>
+<td>It maps files with <code>mmap</code>, renames them with <code>renameat2</code> and syncs directories. Other systems are not supported.</td>
+</tr>
+<tr>
+<td><strong>Go 1.27.4 or newer</strong></td>
+<td>The version in <code>go.mod</code>.</td>
+</tr>
+<tr>
+<td><strong>A 64-bit processor</strong></td>
+<td>It is developed and measured on <code>amd64</code>. It also compiles for <code>arm64</code>, <code>riscv64</code> and <code>s390x</code>.</td>
+</tr>
+<tr>
+<td><strong>A filesystem with <code>mmap</code></strong></td>
+<td>Any local one: ext4, XFS, btrfs.</td>
+</tr>
+</tbody>
+</table>
+<p>An index is mapped into memory as it is on disk, so it can be copied to any machine with the same byte order. That is all of the common ones: <code>amd64</code>, <code>arm64</code> and <code>riscv64</code> share it, and <code>s390x</code> does not.</p>
+<p>You can develop on another system and run on Linux: in a container, in WSL 2 or on a remote machine. The documentation you are reading works anywhere.</p>
+
+<h2 id="add-it-to-a-program">Add it to a program</h2>
+<pre data-lang="sh">go get github.com/RogueTeam/textiplex/v2</pre>
+<p>Most programs use these packages:</p>
+<pre data-lang="go">import (
+	"github.com/RogueTeam/textiplex/v2"           // Writer and Reader
+	"github.com/RogueTeam/textiplex/v2/fields"    // describe documents
+	"github.com/RogueTeam/textiplex/v2/pool"      // memory for the descriptions
+	"github.com/RogueTeam/textiplex/v2/storage"   // document ids, and the index itself
+	"github.com/RogueTeam/textiplex/v2/tokenizer" // the type of the tokenizers
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"      // English text
+	"github.com/RogueTeam/textiplex/v2/tokenizer/keyword" // exact values
+	"github.com/zeebo/xxh3" // fields are known by the hash of their name
+)</pre>
+<p><a href="first-index.html">Your first index</a> puts them together in one program.</p>
+
+<h2 id="from-v1" data-index="v1, moving from; upgrading">Move from v1</h2>
+<p>Only the import path changes. Add <code>/v2</code> to it, everywhere:</p>
+<pre data-lang="sh">go get github.com/RogueTeam/textiplex/v2
+grep -rl '"github.com/RogueTeam/textiplex' --include='*.go' . |
+    xargs sed -i -E 's#"github.com/RogueTeam/textiplex("|/)#"github.com/RogueTeam/textiplex/v2\1#'
+go mod tidy</pre>
+<ul>
+<li><strong>The API is the same.</strong> What is new, like <code>fields.TextFieldWithPositions</code>, was added next to what there was. The only code that needs a change is one that writes a <code>storage.FieldDefinition</code> or a <code>tokenizer.Token</code> without the names of its members, because each of them has one more.</li>
+<li><strong>Indexes are the same.</strong> v2 opens the ones written by v1.9.0 or newer. It also writes them as v1.12 did, byte for byte, unless a field has <a href="../indexing/positions.html">positions</a>: v1 cannot open those.</li>
+<li><strong>Indexes from before v1.9.0 have to be made again.</strong> The format was different, and they are rejected with <a href="../reference/file-format.html#versions"><code>ErrCorrupt</code></a>.</li>
+<li><strong>The license is AGPL-3.0.</strong> It is in the <code>LICENSE</code> file of the repository.</li>
+</ul>
+
+<h2 id="check-that-it-works">Check that it works</h2>
+<pre data-lang="sh">go run github.com/RogueTeam/textiplex/v2/docs/quickstart@latest</pre>
+<p>It is the program of the next page. It indexes four people, searches them three times and leaves nothing behind.</p>
+</main>
+</body>
+</html>

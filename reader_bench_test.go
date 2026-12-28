@@ -4,14 +4,14 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/RogueTeam/textiplex"
-	"github.com/RogueTeam/textiplex/fields"
-	"github.com/RogueTeam/textiplex/pool"
-	"github.com/RogueTeam/textiplex/storage"
-	"github.com/RogueTeam/textiplex/tokenizer"
-	"github.com/RogueTeam/textiplex/tokenizer/en"
-	"github.com/RogueTeam/textiplex/tokenizer/integer"
-	"github.com/RogueTeam/textiplex/tokenizer/keyword"
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/integer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/keyword"
 	"github.com/zeebo/xxh3"
 )
 

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/RogueTeam/textiplex/pointers"
+	"github.com/RogueTeam/textiplex/v2/pointers"
 	"github.com/zeebo/xxh3"
 	"golang.org/x/sys/unix"
 )
@@ -22,8 +22,10 @@ var (
 	ErrUnsupportedVersion = errors.New("storage: unsupported index version")
 	// The file's contents do not match the checksum in its footer.
 	ErrChecksum = fmt.Errorf("%w: checksum mismatch", ErrCorrupt)
-	// A document id or token is longer than MaxRawValueSize bytes.
+	// A document id is longer than MaxRawValueSize bytes. Tokens are cut instead.
 	ErrValueTooLong = errors.New("storage: value longer than MaxRawValueSize bytes")
+	// The positions of a FieldDefinition do not match its tokens.
+	ErrInvalidPositions = errors.New("storage: positions do not match the tokens of the field")
 	// More documents than a uint32 internal document index can address.
 	ErrTooManyDocuments = errors.New("storage: more than 4294967295 documents")
 )

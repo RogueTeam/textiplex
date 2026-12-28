@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Testing - textiplex</title>
+<meta name="description" content="The tests there are, how to run each kind, the models and oracles they compare with, the fuzzer, and how to write a good one." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="tests; fuzzing; go test">Testing</h1>
+<p class="lead">A search engine that loses a document does not say it. So the tests do not check examples as much as rules: that every document is there, once, whatever you do to the index.</p>
+
+<h2 id="run">Run them</h2>
+<pre data-lang="sh">go test ./...                  # everything, some 20 seconds
+go test -short ./...           # without the slow ones
+go test -race ./storage ./query ./dorks .</pre>
+<p>With the AVX2 version of the ranking. The tag compiles it, and the variable is what makes it run:</p>
+<pre data-lang="sh">FORCE_SIMD=1 GOEXPERIMENT=simd go test -tags simd ./query .</pre>
+<p>And the fuzzer, after any change in <code>storage</code> or <code>query</code>:</p>
+<pre data-lang="sh">go test -run '^$' -fuzz FuzzCorruptIndex -fuzztime 5m -fuzzminimizetime 20x ./claude/reviews/</pre>
+
+<h2 id="where">Where they are</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>What it checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>storage/storage_dataloss_test.go</code></td>
+<td>Random documents through every path, against a model of them</td>
+</tr>
+<tr>
+<td><code>storage/positions_test.go</code></td>
+<td>The same for positions, against the texts</td>
+</tr>
+<tr>
+<td><code>storage/merge_*_test.go</code></td>
+<td>Merges, with every combination of fields in one side or both</td>
+</tr>
+<tr>
+<td><code>query/searcher_correctness_test.go</code></td>
+<td>Results that were once wrong, and scores against the formula</td>
+</tr>
+<tr>
+<td><code>query/searcher_phrase_test.go</code></td>
+<td>Phrases, against trying all the combinations</td>
+</tr>
+<tr>
+<td><code>dorks/dorks_test.go</code></td>
+<td>A table with more than a hundred query strings</td>
+</tr>
+<tr>
+<td><code>reader_query_test.go</code></td>
+<td>Complete searches, from the string to the ids</td>
+</tr>
+<tr>
+<td><code>claude/reviews/</code></td>
+<td>Lost data, crashes and damaged files that were found in reviews, and the fuzzer</td>
+</tr>
+<tr>
+<td><code>docs/</code></td>
+<td>That <a href="writing-docs.html">this documentation</a> is true</td>
+</tr>
+</tbody>
+</table>
+<p><code>testsuite</code> has what most of them need: <code>MakeDoc</code>, <code>MakeField</code> and <code>MakeToken</code> to write documents by hand, <code>RoundTrip</code> to save and load, <code>RunQuery</code> to search. Look there before writing another one.</p>
+
+<h2 id="oracles" data-index="oracles; model-based tests">Compare with something simpler</h2>
+<p>The best tests here have two ways of getting the answer: the real one, and one so simple that it cannot be wrong. For phrases, the simple one tries every combination of positions. For an index, it is a map from each term to its documents.</p>
+<p>Then random inputs do the rest. They find the cases that you would not think of, which are the ones that fail. <strong>Always with a fixed seed</strong>, so that a failure happens again.</p>
+
+<h2 id="paths">Everything that a file can go through</h2>
+<p>If you add something to the index, it has to survive all of this, and <code>TestPositionsSurviveEveryPath</code> is an example of how to check it:</p>
+<ol>
+<li>Built, in memory.</li>
+<li>Saved and loaded.</li>
+<li>Loaded and saved again.</li>
+<li>Merged with another one, on both sides, and with one that does not have it.</li>
+<li>Merged several times in a row.</li>
+</ol>
+<p>And in each step, <code>Verify</code> has to agree.</p>
+
+<h2 id="fuzz" data-index="fuzzer; FuzzCorruptIndex">Damaged files</h2>
+<p><code>FuzzCorruptIndex</code> takes a good file, changes some of its bytes and does everything with it: opens it, searches, verifies, merges. It can fail in any way except one: <strong>it can never stop the program</strong>.</p>
+<p>It starts from the files of <code>fuzzSeedIndex</code>. When you add something to the format, add it to those files, or the fuzzer will take a long time to find it.</p>
+<p>If it finds something, it leaves the input in <code>claude/reviews/testdata/fuzz</code>. Keep it there with the fix: from then on, <code>go test</code> runs it always.</p>
+
+<h2 id="crash" data-index="kill -9, test">Crashes</h2>
+<p><code>03-crash_test.go</code> runs a merge in another process and kills it. It cannot say in which line, so it does it many times. It takes a few seconds, and <code>-short</code> skips it. <strong>Run it if you touched <code>writer.go</code>, <code>atomic.go</code> or <code>merge.go</code>.</strong></p>
+
+<h2 id="write" data-index="tests, writing">Write one</h2>
+<pre data-lang="go">// An upper bound above every indexed value made Tokens.IterBytes return
+// nothing, so "price:&lt;1000" over prices that are all below 1000 matched no
+// document.
+func TestRangeBoundsAgainstIndexedValues(t *testing.T) {
+	assertions := assert.New(t)
+	// ...
+	if !assertions.NoError(err, "failed to build storage") {
+		return
+	}
+}</pre>
+<ul>
+<li>In the package <code>&lt;package&gt;_test</code>, so that it uses what everybody uses.</li>
+<li><code>assertions := assert.New(t)</code>, and <code>return</code> when going on makes no sense.</li>
+<li>Tables are a type inside of the function: <code>type Test struct</code>.</li>
+<li>If it is for something that was wrong, the comment says what happened, from the point of view of who suffered it.</li>
+<li><strong>See it fail.</strong> Break the code on purpose, run it, and put it back. A test that you never saw failing may be testing nothing.</li>
+</ul>
+
+<h2 id="known" data-index="known issues">What is known to be wrong</h2>
+<p><code>CLAUDE.md</code> has a list of the problems that are known and not fixed. If you fix one, take it off the list, and leave a test in its place.</p>
+</main>
+</body>
+</html>

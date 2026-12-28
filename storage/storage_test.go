@@ -2,12 +2,13 @@ package storage_test
 
 import (
 	"os"
+	"slices"
 	"testing"
 	"unsafe"
 
 	"github.com/RoaringBitmap/roaring/v2"
-	"github.com/RogueTeam/textiplex/storage"
-	"github.com/RogueTeam/textiplex/testsuite"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/testsuite"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -583,6 +584,53 @@ func TestLoadBytesErrors(t *testing.T) {
 			assertions.Contains(err.Error(), tc.wantErr)
 			assertions.Nil(s.DocumentsIds, "failed load must leave the storage empty")
 			assertions.Nil(s.Buffer, "failed load must not keep the mapping")
+		})
+	}
+}
+
+// roaring decodes a container of runs without runs, and panics later, when
+// something looks for its documents. Only a damaged posting list has one: Bitmap
+// panicked if it was the last one, and Verify wherever it was.
+func TestPostingListWithoutRuns(t *testing.T) {
+	const documents = 1<<16 + 8
+	header := []byte{0x3b, 0x30, 1, 0, 0b11} // 2 containers, both of runs
+	keys := []byte{0, 0, 0, 0, 1, 0, 0, 0}   // with one document each
+	empty, run := []byte{0, 0}, []byte{1, 0, 3, 0, 0, 0}
+
+	for name, list := range map[string][]byte{
+		"last":  slices.Concat(header, keys, run, empty),
+		"first": slices.Concat(header, keys, empty, run),
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertions := assert.New(t)
+
+			document := uint32(3)
+			if name == "first" {
+				document += 1 << 16
+			}
+			s := storage.Storage{
+				DocumentsIds:     make([]storage.DocumentId, documents),
+				TokenFrequencies: storage.TokenFrequencies{{DocumentIndex: document, Frequency: 1}},
+				PostingLists: storage.PostingLists{
+					Reference:     list,
+					Headers:       []storage.PostingListHeader{{Length: uint64(len(list))}},
+					DocumentCount: documents,
+				},
+			}
+			s.Fields.Set(1, &storage.Field{Tokens: storage.Tokens{{Value: storage.RawValueFrom("token"), FrequencyCount: 1}}})
+
+			var bitmap roaring.Bitmap
+			assertions.NotPanics(func() {
+				err := s.PostingLists.Bitmap(0, &bitmap)
+				if name == "last" {
+					assertions.ErrorIs(err, storage.ErrCorrupt)
+					assertions.True(bitmap.IsEmpty())
+				} else {
+					assertions.NoError(err)
+					assertions.Equal([]uint32{document}, bitmap.ToArray())
+				}
+			})
+			assertions.NotPanics(func() { assertions.ErrorIs(s.Verify(), storage.ErrCorrupt) })
 		})
 	}
 }

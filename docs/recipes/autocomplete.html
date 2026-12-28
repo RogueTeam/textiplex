@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Autocomplete - textiplex</title>
+<meta name="description" content="Three ways of helping while someone types: suggest words of the index, find documents by the beginning of a word, or index every prefix." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="autocomplete; suggestions; prefix search, while typing">Autocomplete</h1>
+<p class="lead">While someone types <em>har</em>, you can suggest words, like <em>harbor</em>, or show documents already. Both come from the same fact: the terms of a field are sorted, so the ones that start with something are together.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Shows</th>
+<th>Costs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#words">Suggest words</a></td>
+<td><em>harbor</em>, <em>harvest</em></td>
+<td>Nothing in the index. Very fast</td>
+</tr>
+<tr>
+<td><a href="#range">A range for the last word</a></td>
+<td>Documents</td>
+<td>Nothing in the index. Fast, except with one or two letters</td>
+</tr>
+<tr>
+<td><a href="#prefixes">Index the prefixes</a></td>
+<td>Documents</td>
+<td>A field several times larger. Fast always</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="words">Suggest words</h2>
+<pre data-example="func:prefixLimits">// prefixLimits returns the range of the values that start with prefix. The high
+// limit is out of it: "har" goes up to "has".
+func prefixLimits(prefix string) (low, high []byte) {
+	low, high = []byte(prefix), []byte(prefix)
+	for i := len(high) - 1; i &gt;= 0; i-- {
+		if high[i] &lt; 0xff {
+			high[i]++
+			return low, high[:i+1]
+		}
+	}
+	return low, nil // no limit
+}</pre>
+<pre data-example="func:Suggest">// Suggest returns the terms of a field that start with prefix, the ones in more
+// documents first.
+func Suggest(index *storage.Storage, field, prefix string, most int) (words []string) {
+	terms, found := index.Fields.Map[xxh3.HashString(field)]
+	if !found || prefix == "" {
+		return nil
+	}
+	low, high := prefixLimits(prefix)
+	var matches []*storage.Token
+	for term := range terms.Tokens.IterBytes(low, high) {
+		if bytes.HasPrefix(term.Value.Bytes(), low) {
+			matches = append(matches, term)
+		}
+	}
+	slices.SortFunc(matches, func(a, b *storage.Token) int {
+		return cmp.Or(cmp.Compare(b.FrequencyCount, a.FrequencyCount), storage.CompareTokens(*a, *b))
+	})
+	for _, term := range matches[:min(most, len(matches))] {
+		words = append(words, string(term.Value.Bytes()))
+	}
+	return words
+}</pre>
+<pre data-example="suggest">reader := openLibrary()
+defer reader.Close()
+
+fmt.Println(Suggest(&amp;reader.Storage, "summary", "ma", 5))
+fmt.Println(Suggest(&amp;reader.Storage, "genre", "e", 5))</pre>
+<pre data-output="suggest">[map]
+[essay]</pre>
+<p><code>IterBytes</code> goes through the terms between two limits. Each term knows in how many documents it is, which is a good order for suggestions.</p>
+<aside>
+<strong>Terms are not always words</strong>
+<p>In a field of English text you would suggest <code>citi</code>, for <em>cities</em>. Keep one more field for suggestions, with <a href="../analysis/custom.html#plain">words that keep their endings</a>, or whole names as keywords in lower case. Suggest from it and search in the others.</p>
+</aside>
+
+<h2 id="range">A range for the last word</h2>
+<p>All the words but the last one are complete. For the last one, a range from what was typed up to the next possible beginning:</p>
+<pre data-example="prefixQuery">// Titles with "old" and a word that starts with "ki", which is being typed
+low, high := prefixLimits("ki")
+title := xxh3.HashString("title")
+var q query.SimpleQuery
+q.Musts.FieldKeyword(title, []byte("old"), 1, 0)
+q.Musts.FieldRange(title, low, high, query.RangeCaptureModeLeft, 1)
+
+ids, err := reader.Query(0, textiplex.SortFieldBM25, false, []*query.SimpleQuery{&amp;q})</pre>
+<pre data-output="prefixQuery">kitchen</pre>
+<p><code>RangeCaptureModeLeft</code> includes the first limit and leaves out the second one. In the query language it is <code>+title:old +title:&gt;=ki +title:&lt;kj</code>.</p>
+<p>A range visits every term inside of it. With one letter that can be thousands: wait for the second or the third letter before searching.</p>
+
+<h2 id="prefixes">Index the prefixes</h2>
+<p>With a tokenizer that returns <a href="../analysis/custom.html#prefixes">the beginnings of every word</a>, <em>har</em> is a term like any other. The query is a normal search, and the ranking works: a rare beginning counts more than a common one.</p>
+<pre data-lang="go">// Indexing
+size += fields.TextField(field, tokens, "name_prefix", name, Prefixes)
+// Searching: what was typed, as it is
+reader.FieldTokenizers[xxh3.HashString("name_prefix")] = Plain</pre>
+<p>It is the best option for names of people, products or places, which are short. For the text of articles the index would grow too much.</p>
+
+<h2 id="page">In the page</h2>
+<ul>
+<li>Wait until the person stops for a moment, 100 or 150 milliseconds, before asking.</li>
+<li>Drop the answers that arrive after a newer question.</li>
+<li>Do not ask again if what is typed now starts with something that had no results.</li>
+</ul>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"bytes"
+	"cmp"
+	"slices"
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/query"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/zeebo/xxh3"
+)</pre>
+</details>
+</main>
+</body>
+</html>

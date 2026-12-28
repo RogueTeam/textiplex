@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fields - textiplex</title>
+<meta name="description" content="The kinds of fields, which one to use for each value, several values in a field, and what a field cannot change later." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="field; schema, there is none">Fields</h1>
+<p class="lead">A field is a name and the terms of a value. The constructor you use for it decides how the value can be searched, so choosing constructors is most of the work of designing an index.</p>
+
+<h2 id="describe" data-index="document, describing a">Describe a document</h2>
+<pre data-example="document">title, genre, year := defs.Get(), defs.Get(), defs.Get()
+
+size := fields.TextField(title, tokens, "title", []byte("The Old Kitchen"), en.Tokenizer)
+size += fields.KeywordField(genre, tokens, "genre", []byte("cookbook"))
+size += fields.IntegerField(year, tokens, "year", 1987)
+
+id := storage.DocumentId{Value: storage.RawValueFrom("kitchen")}
+batch.Insert(id, size, title, genre, year)</pre>
+<p><code>tokens</code> and <code>defs</code> are <a href="batches.html#pools">pools</a> of memory, and <code>batch</code> is the <a href="batches.html">batch</a> the document goes to. Every constructor fills a <code>storage.FieldDefinition</code> and returns the memory it takes, for <code>Insert</code> to add up.</p>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/keyword"
+	"github.com/zeebo/xxh3"
+)</pre>
+</details>
+
+<h2 id="kinds" data-index="field constructors; tokenizer of each field">Kinds of fields</h2>
+<table>
+<thead>
+<tr>
+<th>Constructor</th>
+<th>Takes</th>
+<th>Analyze queries with</th>
+<th>You can ask for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="text.html"><code>fields.TextField</code></a></td>
+<td>text and a tokenizer</td>
+<td>the same tokenizer</td>
+<td>words</td>
+</tr>
+<tr>
+<td><a href="positions.html"><code>fields.TextFieldWithPositions</code></a></td>
+<td>text and a tokenizer</td>
+<td>the same tokenizer</td>
+<td>words, and phrases ranked by how close their words are</td>
+</tr>
+<tr>
+<td><a href="keywords.html"><code>fields.KeywordField</code></a></td>
+<td>bytes</td>
+<td><code>keyword.Tokenizer</code></td>
+<td>the exact value, ranges in byte order</td>
+</tr>
+<tr>
+<td><a href="numbers.html"><code>fields.IntegerField</code></a></td>
+<td>any signed integer</td>
+<td><code>integer.Tokenizer</code></td>
+<td>the value, ranges</td>
+</tr>
+<tr>
+<td><a href="numbers.html"><code>fields.UnsignedIntegerField</code></a></td>
+<td>any unsigned integer</td>
+<td><code>unsigned.Tokenizer</code></td>
+<td>the value, ranges</td>
+</tr>
+<tr>
+<td><a href="numbers.html"><code>fields.FloatField</code></a></td>
+<td><code>float32</code> or <code>float64</code></td>
+<td><code>floating.Tokenizer</code></td>
+<td>the value, ranges</td>
+</tr>
+<tr>
+<td><a href="dates.html"><code>fields.TimeField</code></a></td>
+<td><code>time.Time</code></td>
+<td><code>date.Tokenizer</code></td>
+<td>the instant, ranges of dates</td>
+</tr>
+<tr>
+<td><a href="dates.html"><code>fields.DurationField</code></a></td>
+<td><code>time.Duration</code></td>
+<td><code>duration.Tokenizer</code></td>
+<td>the duration, ranges</td>
+</tr>
+</tbody>
+</table>
+<p>Every tokenizer is in its own package, <code>tokenizer/keyword</code>, <code>tokenizer/integer</code> and so on. All of these fields can be used to <a href="../searching/sorting.html">sort</a>, and all except text make sense for it.</p>
+<p>Which one?</p>
+<ul>
+<li>People will search <strong>words inside of it</strong>: a text field. Titles, descriptions, names, addresses.</li>
+<li>It is <strong>compared whole</strong>: a keyword. Codes, countries, states, tags, e-mail addresses, and also booleans.</li>
+<li>It is <strong>compared by size</strong>, or used to sort: a number, a time or a duration. Do not use a keyword for a number: in byte order, <code>10</code> comes before <code>9</code>.</li>
+<li>It is <strong>only shown</strong>, never searched: no field at all. Your database already has it.</li>
+</ul>
+
+<h2 id="names" data-index="field name; xxh3">Names</h2>
+<p>A field is known by the xxh3 hash of its name. The constructors hash the name for you. The reader gets hashes, because it needs one per query and not one per document:</p>
+<pre data-lang="go">reader.FieldTokenizers = map[uint64]tokenizer.Tokenizer{
+	xxh3.HashString("genre"): keyword.Tokenizer,
+}</pre>
+<ul>
+<li>Names are case sensitive: <code>title</code> and <code>Title</code> are two fields.</li>
+<li>There is no list of fields to declare. A field exists as soon as a document has it.</li>
+<li>The index does not keep the names, only the hashes. Keep the list of your fields in your code.</li>
+<li>In a query, a name can have letters, digits and most punctuation, like <code>full-name</code>, <code>user.email</code> or <code>created_at</code>. It has to start with a letter, or be quoted: <code>"2fa":yes</code>.</li>
+</ul>
+
+<h2 id="several-values" data-index="tags; multiple values; arrays">Several values in a field</h2>
+<p>Give the document one definition per value, all with the same name:</p>
+<pre data-example="tags">tokens := pool.New[storage.TokenDefinition](64)
+defs := pool.New[storage.FieldDefinition](64)
+batch := fields.NewBatch(2)
+for id, tags := range map[string][]string{
+	"post-1": {"go", "search"},
+	"post-2": {"go", "Linux"},
+} {
+	var size uint64
+	var document []*storage.FieldDefinition
+	for _, tag := range tags {
+		field := defs.Get()
+		size += fields.KeywordField(field, tokens, "tag", []byte(tag))
+		document = append(document, field)
+	}
+	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(id)}, size, document...)
+}
+
+reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("tag"): keyword.Tokenizer})
+defer reader.Close()
+show(reader, "+tag:go +tag:search")
+show(reader, "tag:Linux")
+show(reader, "tag:linux")</pre>
+<pre data-output="tags">+tag:go +tag:search: post-1
+tag:Linux: post-2
+tag:linux:</pre>
+<p>The document has the terms of all of them. This is how to index tags, categories or the authors of a book.</p>
+<p>For text it also works, and the lengths of the texts are added. But a field <a href="positions.html">with positions</a> that is listed twice keeps none, because they would belong to two different texts. Join the texts into one instead, with something between them.</p>
+
+<h2 id="missing" data-index="null; missing values">Fields that a document does not have</h2>
+<p>Leave the field out. The document is not found through it, and it comes last when <a href="../searching/sorting.html#without-value">sorting by it</a>. Do not index a placeholder like <code>-1</code> or an empty text, or it will show up in ranges and in results.</p>
+<p>To find the documents that lack a value, index that fact: a keyword such as <code>has_price</code> with <code>yes</code> or <code>no</code>.</p>
+
+<h2 id="two-ways">One value, two fields</h2>
+<p>A value can be useful in two ways: a title is searched by its words, and sorted as a whole. Index it twice, with two names:</p>
+<pre data-lang="go">size += fields.TextField(title, tokens, "title", text, en.Tokenizer)
+size += fields.KeywordField(sortable, tokens, "title_sort", bytes.ToLower(text))</pre>
+
+<h2 id="later">What cannot change later</h2>
+<p>The kind of a field and its tokenizer are part of the index. If you change them in your code, index the documents again. Nothing in the file says how a field was analyzed, so nobody will tell you about a mismatch: the queries just stop finding documents.</p>
+<p>For the same reason, do not mix two kinds under one name. <code>IntegerField</code> and <code>UnsignedIntegerField</code> encode the same number differently, and a query can only use one of the tokenizers.</p>
+</main>
+</body>
+</html>

@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"unsafe"
 
-	"github.com/RogueTeam/textiplex/numeric"
-	"github.com/RogueTeam/textiplex/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/numeric"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
 )
 
 func Tokenizer(in []byte) (seq iter.Seq[*tokenizer.Token]) {

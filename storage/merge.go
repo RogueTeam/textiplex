@@ -10,7 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/RoaringBitmap/roaring/v2"
-	"github.com/RogueTeam/textiplex/pointers"
+	"github.com/RogueTeam/textiplex/v2/pointers"
 	"golang.org/x/sys/unix"
 )
 
@@ -207,6 +207,9 @@ func writeFrequencies(ctx *MergeContext, token *Token) (err error) {
 	if err != nil {
 		return fmt.Errorf("failed to write A's token frequencies: %w", err)
 	}
+	if err = writePositions(ctx, ctx.StorageA, token, freqs); err != nil {
+		return fmt.Errorf("storage A: %w", err)
+	}
 	return nil
 }
 
@@ -247,6 +250,67 @@ func writeShiftedFrequencies(ctx *MergeContext, token *Token) (err error) {
 			return fmt.Errorf("failed to write B's token frequency: %w", err)
 		}
 	}
+	if err = writePositions(ctx, ctx.StorageB, token, freqs); err != nil {
+		return fmt.Errorf("storage B: %w", err)
+	}
+	return nil
+}
+
+// writePositions writes the positions of token, whose frequencies in s are
+// freqs and were just written. They are copied as they are, since a position
+// does not depend on the index of its document; only the blocks that locate
+// them are new, because the token frequencies end up at another index.
+func writePositions(ctx *MergeContext, s *Storage, token *Token, freqs TokenFrequencies) (err error) {
+	if ctx.PositionsW == nil || len(freqs) == 0 {
+		return nil
+	}
+
+	// A storage without positions merged into one with them only leaves its bits
+	// of the mask unset.
+	hasPositions := len(s.PositionBlocks) > 0
+	var start uint64
+	if hasPositions {
+		start = s.positionsStart(token.FrequenciesIndex)
+	}
+	end := start
+	for i := range freqs {
+		if hasPositions {
+			index := token.FrequenciesIndex + uint64(i)
+			block := &s.PositionBlocks[index/FrequenciesPerBlock]
+			if index%FrequenciesPerBlock == 0 && block.Start != end {
+				return corruptf("token %q positions start at %d instead of %d", token.Value.Bytes(), block.Start, end)
+			}
+			if block.Mask>>(index%FrequenciesPerBlock)&1 != 0 {
+				ctx.PositionBlock.Mask |= 1 << (ctx.FrequenciesCount % FrequenciesPerBlock)
+				end += uint64(freqs[i].Frequency)
+			}
+		}
+
+		ctx.FrequenciesCount++
+		if ctx.FrequenciesCount%FrequenciesPerBlock == 0 {
+			_, err = ctx.PositionBlocksW.Write(pointers.UnsafeValueBytes(&ctx.PositionBlock))
+			if err != nil {
+				return fmt.Errorf("failed to write position block: %w", err)
+			}
+			ctx.PositionBlock = PositionBlock{Start: ctx.PositionsCount + end - start}
+		}
+	}
+	if start == end {
+		return nil
+	}
+	if end < start || end > uint64(len(s.Positions)) || end > uint64(len(s.Offsets)) {
+		return corruptf("token %q positions [%d, %d) outside %d entries", token.Value.Bytes(), start, end, len(s.Positions))
+	}
+
+	_, err = ctx.PositionsW.Write(pointers.UnsafeSliceBytes(s.Positions[start:end]))
+	if err != nil {
+		return fmt.Errorf("failed to write positions: %w", err)
+	}
+	_, err = ctx.OffsetsW.Write(pointers.UnsafeSliceBytes(s.Offsets[start:end]))
+	if err != nil {
+		return fmt.Errorf("failed to write offsets: %w", err)
+	}
+	ctx.PositionsCount += end - start
 	return nil
 }
 
@@ -280,6 +344,12 @@ type MergeContext struct {
 	ReusableBitmap, BitmapForPostingListRetrieval roaring.Bitmap
 	// Iteration order
 	FieldsOrder FieldsOrder
+	// Positions tables of the output, nil when neither storage has positions
+	PositionBlocksW, PositionsW, OffsetsW *bufio.Writer
+	// Block of the next token frequency, written once it is full
+	PositionBlock PositionBlock
+	// Token frequencies and positions written so far
+	FrequenciesCount, PositionsCount uint64
 }
 
 func (m *Merger) writeCollisionToken(ctx *MergeContext, fieldHash uint64, tokenA, tokenB *Token) (err error) {
@@ -334,6 +404,9 @@ func (m *Merger) writeCollisionToken(ctx *MergeContext, fieldHash uint64, tokenA
 // Document ids should not collide in both storage
 // otherwise undefined behavior will ocurr
 //
+// If only one of them has positions its documents keep them, and the documents
+// of the other one simply have none.
+//
 // The output is written under a temporary name next to name and only renamed
 // into place once it is complete and synced, so name never holds a partial
 // file and a failure leaves any existing file at name untouched. Damaged
@@ -356,16 +429,22 @@ func (m *Merger) Merge(name string, a, b *Storage) (err error) {
 	defer af.Abort()
 	ctx.DstFile = af.File
 
+	headerSize := int64(HeaderSize)
+	totalPositions := uint64(len(a.Positions)) + uint64(len(b.Positions))
+	if totalPositions > 0 {
+		headerSize += 8 // positions count
+	}
+
 	// Reserve the space for the header and the document ids inmediatly
 	docIdsSize := (int64(DocumentIdSize) * (int64(len(a.DocumentsIds)) + int64(len(b.DocumentsIds))))
-	reserveSize := int64(HeaderSize) + docIdsSize
+	reserveSize := headerSize + docIdsSize
 
 	err = ctx.DstFile.Truncate(reserveSize)
 	if err != nil {
 		return fmt.Errorf("failed to reserve header and document ids: %w", err)
 	}
 	// Seek after the header to write document ids directly
-	_, err = ctx.DstFile.Seek(int64(HeaderSize), io.SeekStart)
+	_, err = ctx.DstFile.Seek(headerSize, io.SeekStart)
 	if err != nil {
 		return fmt.Errorf("failed to seek past the header: %w", err)
 	}
@@ -391,9 +470,47 @@ func (m *Merger) Merge(name string, a, b *Storage) (err error) {
 
 	ctx.DstW = bufio.NewWriterSize(ctx.DstFile, DefaultBufferedWriterSize)
 
+	// The positions tables come after the token frequencies but are written
+	// along with them. Every size is known by now, so each table gets a writer
+	// at its own place in the file.
+	totalFrequencies := uint64(len(a.TokenFrequencies)) + uint64(len(b.TokenFrequencies))
+	blocksOffset := reserveSize + int64(totalFrequencies)*int64(TokenFrequencyEntrySize)
+	positionsOffset := blocksOffset + int64((totalFrequencies+FrequenciesPerBlock-1)/FrequenciesPerBlock)*int64(PositionBlockSize)
+	offsetsOffset := positionsOffset + int64(totalPositions)*4
+	fieldsOffset := offsetsOffset + int64(totalPositions)*4
+	if totalPositions > 0 {
+		ctx.PositionBlocksW = bufio.NewWriterSize(io.NewOffsetWriter(ctx.DstFile, blocksOffset), 1<<20)
+		ctx.PositionsW = bufio.NewWriterSize(io.NewOffsetWriter(ctx.DstFile, positionsOffset), 1<<20)
+		ctx.OffsetsW = bufio.NewWriterSize(io.NewOffsetWriter(ctx.DstFile, offsetsOffset), 1<<20)
+	}
+
 	err = m.preparationPass(&ctx)
 	if err != nil {
 		return fmt.Errorf("failed to write token frequencies: %w", err)
+	}
+
+	if totalPositions > 0 {
+		if ctx.FrequenciesCount != totalFrequencies || ctx.PositionsCount != totalPositions {
+			return corruptf("tokens reference %d of %d token frequencies and %d of %d positions",
+				ctx.FrequenciesCount, totalFrequencies, ctx.PositionsCount, totalPositions)
+		}
+		if ctx.FrequenciesCount%FrequenciesPerBlock != 0 {
+			_, err = ctx.PositionBlocksW.Write(pointers.UnsafeValueBytes(&ctx.PositionBlock))
+			if err != nil {
+				return fmt.Errorf("failed to write last position block: %w", err)
+			}
+		}
+		for _, w := range []*bufio.Writer{ctx.DstW, ctx.PositionBlocksW, ctx.PositionsW, ctx.OffsetsW} {
+			if err = w.Flush(); err != nil {
+				return fmt.Errorf("failed to flush token frequencies and positions: %w", err)
+			}
+		}
+
+		// The fields go after the tables
+		_, err = ctx.DstFile.Seek(fieldsOffset, io.SeekStart)
+		if err != nil {
+			return fmt.Errorf("failed to seek past the positions: %w", err)
+		}
 	}
 
 	var memFile *os.File
@@ -871,12 +988,20 @@ func (m *Merger) Merge(name string, a, b *Storage) (err error) {
 	// File Header
 	header := Header{
 		Magic:                     MagicNumber,
-		Version:                   CurrentVersion,
+		Version:                   VersionV2,
 		TotalDocuments:            uint32(len(a.DocumentsIds)) + uint32(len(b.DocumentsIds)),
 		FieldCount:                ctx.FieldsOrder.Count(),
 		TotalPostingLists:         ctx.PostingListCursor,
 		TotalPostingListsDataSize: plTotalDataSize,
 		TotalTokenFrequencies:     ctx.FrequenciesCursor,
+	}
+
+	if totalPositions > 0 {
+		header.Version = VersionV3
+		_, err = ctx.DstFile.WriteAt(pointers.UnsafeValueBytes(&totalPositions), int64(HeaderSize))
+		if err != nil {
+			return fmt.Errorf("failed to write positions count: %w", err)
+		}
 	}
 
 	_, err = ctx.DstFile.WriteAt(pointers.UnsafeValueBytes(&header), 0)

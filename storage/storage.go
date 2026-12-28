@@ -7,14 +7,15 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"math/bits"
 	"os"
 	"slices"
 	"strings"
 	"unsafe"
 
 	"github.com/RoaringBitmap/roaring/v2"
-	"github.com/RogueTeam/textiplex/pointers"
-	"github.com/RogueTeam/textiplex/pool"
+	"github.com/RogueTeam/textiplex/v2/pointers"
+	"github.com/RogueTeam/textiplex/v2/pool"
 	"github.com/tidwall/btree/v2"
 	"golang.org/x/sys/unix"
 )
@@ -138,8 +139,9 @@ type Field struct {
 // FieldsTable holds a storage's fields: by hash in Map, and in ascending hash
 // order in SortedFields, for code that visits every field. The order is fixed,
 // so BM25 adds a document's per-field scores in the same order on every query
-// (float addition is not associative), and Set builds it, so reading it costs
-// nothing per query. The zero value is an empty table.
+// (float addition is not associative). It is computed once, when the storage is
+// built or loaded, so reading it costs nothing per query. The zero value is an
+// empty table.
 //
 // Map is exported for lookups and ranging only: add fields with Set, which
 // keeps both views in step. Set is for building a table; a built table is
@@ -149,10 +151,7 @@ type FieldsTable struct {
 	sortedHashes []uint64
 }
 
-// Set adds field under hash, or replaces the field already there. A new hash
-// costs a binary search and an insertion into the sorted views: O(fields), so
-// building a table of n fields is O(n²) moves of 16 bytes, small next to
-// building the fields themselves.
+// Set adds field under hash, or replaces the field already there.
 func (t *FieldsTable) Set(hash uint64, field *Field) {
 	if t.Map == nil {
 		t.Map = make(map[uint64]*Field)
@@ -357,6 +356,14 @@ func (p *PostingLists) Bitmap(idx int64, dst *roaring.Bitmap) (err error) {
 		dst.Clear()
 		return err
 	}
+	// roaring decodes a container of runs without runs, and Maximum panics if it is
+	// the last one. Nothing cheaper than trying tells it apart.
+	defer func() {
+		if r := recover(); r != nil {
+			dst.Clear()
+			err = corruptf("posting list %d: %v", idx, r)
+		}
+	}()
 	pl := PostingList{Data: data}
 	if err = pl.UnsafeBitmap(dst); err != nil {
 		return err
@@ -409,6 +416,16 @@ type Storage struct {
 	PostingLists PostingLists
 	// Token frequencies
 	TokenFrequencies TokenFrequencies
+	// Where every token occurs, one block per FrequenciesPerBlock token
+	// frequencies. This and the next two are empty when no field has positions.
+	// Read them with PositionsOf
+	PositionBlocks []PositionBlock
+	// Index of every occurrence among the tokens of its field
+	Positions []uint32
+	// Byte offset of every occurrence in the text of its field. Kept apart from
+	// Positions because scoring a phrase never needs it: its pages stay on disk
+	// until something like highlighting reads them
+	Offsets []uint32
 	// Used to determine if the storage was already initialized or not
 	Initialized bool
 }
@@ -429,8 +446,40 @@ func (s *Storage) frequenciesOf(token *Token) (freqs TokenFrequencies, err error
 	return s.TokenFrequencies[token.FrequenciesIndex:end:end], nil
 }
 
+// PositionsOf returns where token occurs in the document of its i-th frequency,
+// FrequenciesOf(token)[i]: the index of every occurrence among the tokens of
+// the field, ascending, and its byte offset in the text of the field. Both are
+// nil if the document was indexed without positions, or if they lie outside the
+// storage (a damaged file).
+func (s *Storage) PositionsOf(token *Token, i int) (positions, offsets []uint32) {
+	index := token.FrequenciesIndex + uint64(i)
+	if index >= uint64(len(s.TokenFrequencies)) || index/FrequenciesPerBlock >= uint64(len(s.PositionBlocks)) {
+		return nil, nil
+	}
+	if s.PositionBlocks[index/FrequenciesPerBlock].Mask>>(index%FrequenciesPerBlock)&1 == 0 {
+		return nil, nil
+	}
+	start := s.positionsStart(index)
+	end := start + uint64(s.TokenFrequencies[index].Frequency)
+	if end < start || end > uint64(len(s.Positions)) || end > uint64(len(s.Offsets)) {
+		return nil, nil
+	}
+	return s.Positions[start:end:end], s.Offsets[start:end:end]
+}
+
+// positionsStart returns how many positions are stored before the ones of the
+// token frequency at index, which must be inside the storage.
+func (s *Storage) positionsStart(index uint64) (start uint64) {
+	block := &s.PositionBlocks[index/FrequenciesPerBlock]
+	start = block.Start
+	for i, freq := range s.TokenFrequencies[index-index%FrequenciesPerBlock : index] {
+		start += uint64(freq.Frequency) * (block.Mask >> i & 1)
+	}
+	return start
+}
+
 func (s *Storage) ColdInitialize() {
-	s.Version = CurrentVersion
+	s.Version = VersionV2
 	s.Fields = FieldsTable{}
 	s.Initialized = true
 }
@@ -448,10 +497,11 @@ func (s *Storage) Reset() (err error) {
 // keep the order they are passed in; a document's position is its internal
 // index.
 //
-// It returns ErrValueTooLong if a document id or a token is longer than
-// MaxRawValueSize bytes (instead of storing it cut short, which would make it
-// unsearchable and could merge distinct values), and ErrTooManyDocuments past
-// the uint32 document limit. If building fails the storage is left unchanged.
+// It returns ErrValueTooLong if a document id is longer than MaxRawValueSize
+// bytes (cut short, two of them could become the same one), and
+// ErrTooManyDocuments past the uint32 document limit. If building fails the
+// storage is left unchanged. A token that long is cut to its first
+// MaxRawValueSize bytes, which are the only thing that finds it.
 //
 // If the storage was loaded from a file it is closed only once the new
 // storage is built, so docs may safely point into the old mapping (for
@@ -461,6 +511,12 @@ func (s *Storage) Reset() (err error) {
 // frequencies summed, and the same field listed twice in one document has its
 // lengths summed, so the index stays consistent even if the caller does not
 // deduplicate.
+//
+// Fields with positions are stricter, because a token finds its positions by
+// its place among the tokens: they must be sorted and unique and their
+// frequencies must add up to the number of positions, or BuildFrom returns
+// ErrInvalidPositions. One of them listed twice in a document keeps no positions
+// there, as they would refer to two different texts.
 func (s *Storage) BuildFrom(docs ...*Document) (err error) {
 	var built Storage
 	if err = built.buildFrom(docs); err != nil {
@@ -488,15 +544,24 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 		Value []byte
 		Freqs []TokenFrequencyEntry
 	}
+	// Positions of one document in one field
+	type PositionsSource struct {
+		Field    *FieldPositions
+		Document uint32
+		// Positions already stored
+		Stored uint32
+	}
 	type FieldAccumulator struct {
 		TotalLength                uint64
 		DocumentsCount             uint64
 		DocumentsLengths           []DocumentLengthEntry
 		Tokens                     *btree.Table[*PostingData]
 		TotalTokenFrequenciesCount uint64
+		// Only the documents that have positions in the field
+		Positions []PositionsSource
 	}
 
-	var postingListsCounter, tokensFreqsCounter uint64
+	var postingListsCounter, tokensFreqsCounter, positionsCounter uint64
 	fieldsAccumulators := make(map[uint64]*FieldAccumulator)
 
 	fieldAccPool := pool.New[FieldAccumulator](20)
@@ -539,6 +604,26 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 				s.Size += uint64(FieldHeaderSize)
 			}
 
+			if fieldDef.Positions != nil {
+				var occurrences uint64
+				var previous []byte
+				for tokenIndex, tokenDef := range fieldDef.Tokens {
+					if tokenDef == nil {
+						return fmt.Errorf("%w: document %d: token %d is nil", ErrInvalidPositions, docIndex, tokenIndex)
+					}
+					value := tokenDef.Value[:min(len(tokenDef.Value), MaxRawValueSize)]
+					if tokenIndex > 0 && bytes.Compare(previous, value) >= 0 {
+						return fmt.Errorf("%w: document %d: token %q does not sort after %q", ErrInvalidPositions, docIndex, value, previous)
+					}
+					previous = value
+					occurrences += uint64(tokenDef.Frequency)
+				}
+				if occurrences != uint64(len(fieldDef.Positions.Positions)) || occurrences != uint64(len(fieldDef.Positions.Offsets)) {
+					return fmt.Errorf("%w: document %d: %d occurrences, %d positions and %d offsets", ErrInvalidPositions,
+						docIndex, occurrences, len(fieldDef.Positions.Positions), len(fieldDef.Positions.Offsets))
+				}
+			}
+
 			length := fieldDef.Length
 			if length == 0 {
 				// Tokens without a length: count their occurrences instead. Every
@@ -557,6 +642,10 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 				if n := len(lengths); n > 0 && lengths[n-1].Index == docIdxUi32 {
 					// Same field twice in this document
 					lengths[n-1].Length = saturatingAdd(lengths[n-1].Length, length)
+					if n := len(fieldAccumulator.Positions); n > 0 && fieldAccumulator.Positions[n-1].Document == docIdxUi32 {
+						positionsCounter -= uint64(len(fieldAccumulator.Positions[n-1].Field.Positions))
+						fieldAccumulator.Positions = fieldAccumulator.Positions[:n-1]
+					}
 				} else {
 					fieldAccumulator.DocumentsLengths = append(lengths, DocumentLengthEntry{
 						Index:  docIdxUi32,
@@ -566,6 +655,14 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 
 					// doc length entry
 					s.Size += uint64(DocumentLengthEntrySize)
+
+					if fieldDef.Positions != nil {
+						fieldAccumulator.Positions = append(fieldAccumulator.Positions, PositionsSource{
+							Field:    fieldDef.Positions,
+							Document: docIdxUi32,
+						})
+						positionsCounter += uint64(len(fieldDef.Positions.Positions))
+					}
 				}
 			}
 
@@ -609,6 +706,16 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 	s.PostingLists.Entries = make([]PostingList, 0, postingListsCounter)
 	s.TokenFrequencies = make([]TokenFrequencyEntry, 0, tokensFreqsCounter)
 
+	// The sources of the field being built, by document. Reused by every field.
+	var sources []PositionsSource
+	if positionsCounter > 0 {
+		s.Version = VersionV3
+		s.PositionBlocks = make([]PositionBlock, (tokensFreqsCounter+FrequenciesPerBlock-1)/FrequenciesPerBlock)
+		s.Positions = make([]uint32, 0, positionsCounter)
+		s.Offsets = make([]uint32, 0, positionsCounter)
+		sources = make([]PositionsSource, len(docs))
+	}
+
 	// A single reused bitmap plus a reused scratch buffer. Posting lists are
 	// serialized one token at a time from that token's frequency entries (which
 	// are ascending by construction), so at most one roaring bitmap is live for
@@ -628,6 +735,12 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 		}
 		if acc.DocumentsCount > 0 {
 			field.AvgDocumentLength = float32(acc.TotalLength) / float32(acc.DocumentsCount)
+		}
+		if len(acc.Positions) > 0 {
+			clear(sources)
+			for _, source := range acc.Positions {
+				sources[source.Document] = source
+			}
 		}
 
 		var tokenIdx int
@@ -657,6 +770,24 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 			freqIndex := uint64(len(s.TokenFrequencies))
 			s.TokenFrequencies = append(s.TokenFrequencies, pd.Freqs...)
 
+			if len(acc.Positions) > 0 {
+				for i := range pd.Freqs {
+					source := &sources[pd.Freqs[i].DocumentIndex]
+					if source.Field == nil {
+						continue
+					}
+					index := freqIndex + uint64(i)
+					s.PositionBlocks[index/FrequenciesPerBlock].Mask |= 1 << (index % FrequenciesPerBlock)
+
+					// Tokens are visited in the order the document groups its
+					// positions by, so the ones of this token come next.
+					start := source.Stored
+					source.Stored += pd.Freqs[i].Frequency
+					s.Positions = append(s.Positions, source.Field.Positions[start:source.Stored]...)
+					s.Offsets = append(s.Offsets, source.Field.Offsets[start:source.Stored]...)
+				}
+			}
+
 			token := &field.Tokens[tokenIdx]
 			tokenIdx++
 			*token = Token{
@@ -677,8 +808,24 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 		// Release this field's accumulator before moving on, bounding the live
 		// working set to roughly a single field.
 		acc.Tokens = nil
+		acc.Positions = nil
 		delete(fieldsAccumulators, fieldHash)
 	}
+
+	if positionsCounter > 0 {
+		var start uint64
+		for i := range s.PositionBlocks {
+			block := &s.PositionBlocks[i]
+			block.Start = start
+			for mask := block.Mask; mask != 0; mask &= mask - 1 {
+				start += uint64(s.TokenFrequencies[i*FrequenciesPerBlock+bits.TrailingZeros64(mask)].Frequency)
+			}
+		}
+
+		// positions count + blocks + positions + offsets
+		s.Size += 8 + uint64(len(s.PositionBlocks))*uint64(PositionBlockSize) + 8*positionsCounter
+	}
+	s.Fields.SortedFields() // now, as searches can be concurrent
 	return nil
 }
 
@@ -728,16 +875,26 @@ func (s *Storage) save(name string, noReplace bool) (err error) {
 	// File Header
 	header := Header{
 		Magic:                     MagicNumber,
-		Version:                   CurrentVersion,
+		Version:                   VersionV2,
 		TotalDocuments:            uint32(len(s.DocumentsIds)),
 		FieldCount:                uint64(len(s.Fields.Map)),
 		TotalPostingLists:         uint64(s.PostingLists.Len()),
 		TotalPostingListsDataSize: uint64(s.PostingLists.DataSize()),
 		TotalTokenFrequencies:     uint64(len(s.TokenFrequencies)),
 	}
+	totalPositions := uint64(len(s.Positions))
+	if totalPositions > 0 {
+		header.Version = VersionV3
+	}
 	_, err = dst.Write(pointers.UnsafeValueBytes(&header))
 	if err != nil {
 		return fmt.Errorf("failed to write header: %w", err)
+	}
+	if totalPositions > 0 {
+		_, err = dst.Write(pointers.UnsafeValueBytes(&totalPositions))
+		if err != nil {
+			return fmt.Errorf("failed to write positions count: %w", err)
+		}
 	}
 
 	// Document Ids table
@@ -753,6 +910,22 @@ func (s *Storage) save(name string, noReplace bool) (err error) {
 		_, err = dst.Write(pointers.UnsafeSliceBytes(s.TokenFrequencies))
 		if err != nil {
 			return fmt.Errorf("failed to write token frequencies bytes: %w", err)
+		}
+	}
+
+	// Write positions
+	if totalPositions > 0 {
+		_, err = dst.Write(pointers.UnsafeSliceBytes(s.PositionBlocks))
+		if err != nil {
+			return fmt.Errorf("failed to write position blocks: %w", err)
+		}
+		_, err = dst.Write(pointers.UnsafeSliceBytes(s.Positions))
+		if err != nil {
+			return fmt.Errorf("failed to write positions: %w", err)
+		}
+		_, err = dst.Write(pointers.UnsafeSliceBytes(s.Offsets))
+		if err != nil {
+			return fmt.Errorf("failed to write offsets: %w", err)
 		}
 	}
 
@@ -834,7 +1007,7 @@ func (s *Storage) Close() (err error) {
 // mapping. A storage that is already loaded is closed first.
 //
 // Load checks the file's structure: magic number, version, that every table
-// fits in the file, and (format v2) that the footer is present. It does not
+// fits in the file, and (since format v2) that the footer is present. It does not
 // read every byte, so it stays fast on large indexes; call Verify for the full
 // checksum and cross-reference check. Errors caused by the file's contents
 // wrap ErrCorrupt (or ErrUnsupportedVersion). On error the storage is left
@@ -918,7 +1091,7 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 	body := buffer
 	switch header.Version {
 	case VersionV1:
-	case VersionV2:
+	case VersionV2, VersionV3:
 		if uintptr(len(buffer)) < HeaderSize+FooterSize {
 			return corruptf("file is %d bytes, too small for a version %d index", len(buffer), header.Version)
 		}
@@ -933,6 +1106,14 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 
 	rest := body[HeaderSize:]
 
+	var totalPositions uint64
+	if header.Version >= VersionV3 {
+		count, err := mapSlice[uint64](&rest, 1, "positions count")
+		if err != nil {
+			return err
+		}
+		totalPositions = count[0]
+	}
 	documentsIds, err := mapSlice[DocumentId](&rest, uint64(header.TotalDocuments), "document ids")
 	if err != nil {
 		return err
@@ -940,6 +1121,23 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 	tokenFrequencies, err := mapSlice[TokenFrequencyEntry](&rest, header.TotalTokenFrequencies, "token frequencies")
 	if err != nil {
 		return err
+	}
+
+	var positionBlocks []PositionBlock
+	var positions, offsets []uint32
+	if header.Version >= VersionV3 {
+		positionBlocks, err = mapSlice[PositionBlock](&rest, (header.TotalTokenFrequencies+FrequenciesPerBlock-1)/FrequenciesPerBlock, "position blocks")
+		if err != nil {
+			return err
+		}
+		positions, err = mapSlice[uint32](&rest, totalPositions, "positions")
+		if err != nil {
+			return err
+		}
+		offsets, err = mapSlice[uint32](&rest, totalPositions, "offsets")
+		if err != nil {
+			return err
+		}
 	}
 
 	// Bound the field count by the bytes available, so a tiny file cannot make
@@ -974,6 +1172,7 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 		}
 		fields.Set(fHeader.Hash, field)
 	}
+	fields.SortedFields() // now, as searches can be concurrent
 
 	plHeaders, err := mapSlice[PostingListHeader](&rest, header.TotalPostingLists, "posting list headers")
 	if err != nil {
@@ -1008,6 +1207,9 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 	s.Fields = fields
 	s.DocumentsIds = documentsIds
 	s.TokenFrequencies = tokenFrequencies
+	s.PositionBlocks = positionBlocks
+	s.Positions = positions
+	s.Offsets = offsets
 	s.PostingLists = PostingLists{
 		Reference:     reference,
 		Headers:       plHeaders,

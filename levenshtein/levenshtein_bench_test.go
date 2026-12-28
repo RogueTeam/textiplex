@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/RogueTeam/textiplex/levenshtein"
+	"github.com/RogueTeam/textiplex/v2/levenshtein"
 )
 
 func BenchmarkLevenshtein(b *testing.B) {

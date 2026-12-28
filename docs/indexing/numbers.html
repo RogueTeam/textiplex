@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Numbers - textiplex</title>
+<meta name="description" content="Integers, unsigned integers and floats: exact values, ranges, negative numbers, money and fields with many different values." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="numeric fields; integers; IntegerField; UnsignedIntegerField; FloatField">Numbers</h1>
+<p class="lead">A number is stored so that its order as bytes is its order as a number. That is what makes ranges and sorting work.</p>
+<pre data-example="numbers">tokens := pool.New[storage.TokenDefinition](64)
+defs := pool.New[storage.FieldDefinition](64)
+batch := fields.NewBatch(3)
+for city, degrees := range map[string]int{"Oslo": -7, "Bogota": 14, "Dubai": 38} {
+	field := defs.Get()
+	size := fields.IntegerField(field, tokens, "degrees", degrees)
+	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(city)}, size, field)
+}
+
+reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("degrees"): integer.Tokenizer})
+defer reader.Close()
+show(reader, "degrees:14")
+show(reader, `degrees:&lt;"-5"`)
+show(reader, "+degrees:&gt;=0 +degrees:&lt;30")</pre>
+<pre data-output="numbers">degrees:14: Bogota
+degrees:&lt;"-5": Oslo
++degrees:&gt;=0 +degrees:&lt;30: Bogota</pre>
+
+<h2 id="which">Which constructor</h2>
+<table>
+<thead>
+<tr>
+<th>Your value</th>
+<th>Constructor</th>
+<th>Tokenizer of the reader</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>int</code>, <code>int8</code> … <code>int64</code>, or a type based on them</td>
+<td><code>fields.IntegerField</code></td>
+<td><code>integer.Tokenizer</code></td>
+</tr>
+<tr>
+<td><code>uint</code>, <code>uint8</code> … <code>uint64</code></td>
+<td><code>fields.UnsignedIntegerField</code></td>
+<td><code>unsigned.Tokenizer</code></td>
+</tr>
+<tr>
+<td><code>float32</code>, <code>float64</code></td>
+<td><code>fields.FloatField</code></td>
+<td><code>floating.Tokenizer</code></td>
+</tr>
+</tbody>
+</table>
+<p>The three encodings are different, so each one needs its own tokenizer. Use unsigned integers only if you have values over 9,223,372,036,854,775,807, and signed ones for everything else.</p>
+
+<h2 id="queries" data-index="negative numbers">Numbers in a query</h2>
+<p>The value has to be a number of that kind, as Go writes it:</p>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>year:1998</code></td><td>The exact value</td><td class="result">foxes</td></tr>
+<tr><td><code>year:&gt;=2000</code></td><td>From that value on</td><td class="result">york runner clock</td></tr>
+<tr><td><code>+year:&gt;=1970 +year:&lt;1990</code></td><td>Between two values</td><td class="result">kitchen letters</td></tr>
+<tr><td><code>rating:4.5</code></td><td>A float</td><td class="result">harbor kitchen</td></tr>
+<tr><td><code>rating:&gt;=4</code></td><td>A float field also takes <code>4</code></td><td class="result">foxes atlas clock harbor kitchen</td></tr>
+<tr><td><code>floor:"-1"</code></td><td><strong>A negative number needs quotes</strong>: <code>-</code> means something else</td><td class="result">kitchen atlas</td></tr>
+<tr><td><code>floor:&gt;="-1"</code></td><td>Also in a range</td><td class="result">foxes york kitchen atlas clock harbor runner letters</td></tr>
+<tr><td><code>floor:-1</code></td><td>Without quotes it is an error</td><td class="result"><em>error</em></td></tr>
+<tr><td><code>year:1998.0</code></td><td>Nothing: it is not an integer</td><td class="result"><em>nothing</em></td></tr>
+<tr><td><code>year:nineties</code></td><td>Nothing: it is not a number</td><td class="result"><em>nothing</em></td></tr>
+</tbody>
+</table>
+<aside class="careful">
+<strong>A value that is not a number is ignored</strong>
+<p><code>year:nineties</code> has no terms, so the condition is not there. Alone it finds nothing, but in <code>+genre:novel +year:nineties</code> what is left is <code>+genre:novel</code>. Check the numbers that come from a form before putting them in a query.</p>
+</aside>
+
+<h2 id="money">Money and other decimals</h2>
+<p>Floats compare exactly, and <code>0.1 + 0.2</code> is not <code>0.3</code>. Index money as an integer of the smallest unit: <code>1999</code> for 19.99.</p>
+<p>In a float field, <code>-0</code> and <code>0</code> are two different values, as are <code>NaN</code> and everything else.</p>
+
+<h2 id="many-values" data-index="cardinality">Many different values</h2>
+<p>Every different value is a term of the field. A term takes 160 bytes in the index, plus the list of its documents, and a range has to visit every term inside of it. A field with a few thousand different values is fast. One with millions, like a price in cents or a size in bytes, makes wide ranges slow.</p>
+<p>If you do not need all the precision, take it out before indexing: a price without its cents, a size in kilobytes. You can also index the value twice, exact to sort and rounded to filter.</p>
+<p>A range also gives points to the documents, more to the ones with a rare value. If you want it only as a filter, write it with a weight of zero, <code>+year:&gt;=1970;0</code>. It also saves the work of scoring it. See <a href="../searching/ranges.html#filters">ranges and filters</a>.</p>
+</main>
+</body>
+</html>

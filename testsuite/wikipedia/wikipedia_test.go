@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/RogueTeam/textiplex/testsuite/wikipedia"
+	"github.com/RogueTeam/textiplex/v2/testsuite/wikipedia"
 )
 
 func TestPages(t *testing.T) {

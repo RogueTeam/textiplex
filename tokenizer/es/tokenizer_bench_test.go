@@ -3,7 +3,7 @@ package es_test
 import (
 	"testing"
 
-	"github.com/RogueTeam/textiplex/tokenizer/es"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/es"
 )
 
 // ~100 words of realistic Colombian public-procurement text. The mix of stop

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/RogueTeam/textiplex/numeric"
+	"github.com/RogueTeam/textiplex/v2/numeric"
 	"github.com/stretchr/testify/assert"
 )
 

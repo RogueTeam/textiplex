@@ -3,7 +3,7 @@ package testsuite
 import (
 	"testing"
 
-	"github.com/RogueTeam/textiplex/storage"
+	"github.com/RogueTeam/textiplex/v2/storage"
 	"github.com/stretchr/testify/assert"
 )
 

@@ -1,20 +1,25 @@
 package textiplex_test
 
 import (
+	"fmt"
 	"os"
+	"path"
 	"runtime"
+	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
-	"github.com/RogueTeam/textiplex"
-	"github.com/RogueTeam/textiplex/fields"
-	"github.com/RogueTeam/textiplex/pool"
-	"github.com/RogueTeam/textiplex/storage"
-	"github.com/RogueTeam/textiplex/testsuite"
-	"github.com/RogueTeam/textiplex/testsuite/wikipedia"
-	"github.com/RogueTeam/textiplex/tokenizer/en"
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/testsuite"
+	"github.com/RogueTeam/textiplex/v2/testsuite/wikipedia"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -24,7 +29,38 @@ var DefaultTokenizer = en.TokenizerWithoutStopwords
 
 const MaxBatchSize = 1024 * 1024 * 1024 // 1GB
 
-func BenchmarkHeavyWriter(b *testing.B) {
+// watchMemory reports the peak memory of the process from now until stop is
+// called. Pages of mapped files are left out: the kernel can drop them whenever
+// it needs the memory.
+func watchMemory(b *testing.B) (stop func()) {
+	var peak uint64
+	var wg sync.WaitGroup
+	done := make(chan struct{})
+	wg.Go(func() {
+		for {
+			status, _ := os.ReadFile("/proc/self/status")
+			_, line, _ := strings.Cut(string(status), "RssAnon:")
+			var kb uint64
+			fmt.Sscan(line, &kb)
+			peak = max(peak, kb<<10)
+
+			select {
+			case <-done:
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	})
+	return func() {
+		close(done)
+		wg.Wait()
+		b.ReportMetric(float64(peak)/(1<<30), "peak-GB")
+	}
+}
+
+func BenchmarkHeavyWriter(b *testing.B) { benchmarkHeavyWriter(b, fields.TextField) }
+
+func benchmarkHeavyWriter(b *testing.B, textField textFieldFunc) {
 	if !DoHeavyTest {
 		b.Skip("Test heavy not set")
 		return
@@ -71,6 +107,7 @@ func BenchmarkHeavyWriter(b *testing.B) {
 		b.ResetTimer()
 		b.ReportAllocs()
 		b.StartTimer()
+		defer watchMemory(b)()
 		var batchsCh = make(chan *fields.Batch, maxWorkers)
 
 		go func() {
@@ -89,8 +126,8 @@ func BenchmarkHeavyWriter(b *testing.B) {
 				titleField := fieldsPool.Get()
 				contentField := fieldsPool.Get()
 
-				totalFieldSize := fields.TextField(titleField, tokenPool, "title", page.Title, DefaultTokenizer)
-				totalFieldSize += fields.TextField(contentField, tokenPool, "content", page.Content, DefaultTokenizer)
+				totalFieldSize := textField(titleField, tokenPool, "title", page.Title, DefaultTokenizer)
+				totalFieldSize += textField(contentField, tokenPool, "content", page.Content, DefaultTokenizer)
 
 				batch.Insert(
 					storage.DocumentId{Value: storage.RawValueFrom(strconv.AppendInt(nil, page.Id, 10))},
@@ -151,7 +188,10 @@ func BenchmarkHeavyWriter(b *testing.B) {
 		}
 	})
 
+	// Otherwise the merge would report memory of indexing. It takes a second
+	// collection because the first one leaves the batches in batchPool.
 	runtime.GC()
+	debug.FreeOSMemory()
 
 	b.Run("Merge", func(b *testing.B) {
 		b.StopTimer()
@@ -161,10 +201,22 @@ func BenchmarkHeavyWriter(b *testing.B) {
 		b.ResetTimer()
 		b.ReportAllocs()
 		b.StartTimer()
+		defer watchMemory(b)()
 
 		err := writer.Merge()
 		if !assertions.Nil(err, "failed to merge") {
 			return
 		}
+
+		b.StopTimer()
+		segments, err := os.ReadDir(writer.Directory)
+		if !assertions.NoError(err) || !assertions.Len(segments, 1) {
+			return
+		}
+		info, err := os.Stat(path.Join(writer.Directory, segments[0].Name()))
+		if !assertions.NoError(err) {
+			return
+		}
+		b.ReportMetric(float64(info.Size())/(1<<30), "index-GB")
 	})
 }

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Packages - textiplex</title>
+<meta name="description" content="The packages of textiplex, what each one is for, and which ones an application needs." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="packages; API; reference">Packages</h1>
+<p class="lead">An application needs five packages: <code>textiplex</code>, <code>fields</code>, <code>pool</code>, <code>storage</code> and the tokenizers. The rest are for special cases, or for working on textiplex itself.</p>
+<p>The signatures and comments of these pages come from the source code, and a test checks that nothing is missing. <a href="https://pkg.go.dev/github.com/RogueTeam/textiplex/v2">pkg.go.dev</a> has them too, once a version is published.</p>
+
+<h2 id="for-applications">For applications</h2>
+<table>
+<thead>
+<tr>
+<th>Package</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="textiplex.html"><code>textiplex</code></a></td>
+<td><code>Writer</code> and <code>Reader</code></td>
+</tr>
+<tr>
+<td><a href="fields.html"><code>textiplex/fields</code></a></td>
+<td>One function for each kind of field, and <code>Batch</code></td>
+</tr>
+<tr>
+<td><a href="other.html#pool"><code>textiplex/pool</code></a></td>
+<td>Memory for the descriptions of fields</td>
+</tr>
+<tr>
+<td><a href="storage.html"><code>textiplex/storage</code></a></td>
+<td>Ids of documents. Also the index itself, for whoever reads it directly</td>
+</tr>
+<tr>
+<td><a href="tokenizer.html"><code>textiplex/tokenizer</code></a></td>
+<td>The type of the tokenizers, and what is needed to write one</td>
+</tr>
+<tr>
+<td><code>textiplex/tokenizer/en</code>, <code>es</code>, <code>keyword</code>, <code>integer</code>, <code>unsigned</code>, <code>floating</code>, <code>date</code>, <code>duration</code></td>
+<td>The <a href="tokenizer.html#packages">tokenizers</a></td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="to-search-in-other-ways">To search in other ways</h2>
+<table>
+<thead>
+<tr>
+<th>Package</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="dorks.html"><code>textiplex/dorks</code></a></td>
+<td>Reads the query strings</td>
+</tr>
+<tr>
+<td><a href="query.html"><code>textiplex/query</code></a></td>
+<td>Queries as structures, and each step of a search</td>
+</tr>
+<tr>
+<td><a href="other.html#numeric"><code>textiplex/numeric</code></a></td>
+<td>How numbers are encoded as terms</td>
+</tr>
+<tr>
+<td><a href="other.html#levenshtein"><code>textiplex/levenshtein</code></a></td>
+<td>Terms with typos</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="internal">Internal</h2>
+<p><code>fastlog</code>, <code>pointers</code>, <code>constraints</code> and <code>watermark</code> are small pieces that the others use, and <code>options</code> and <code>tuple</code> are not used today. They are <a href="other.html">here</a>, and they can change in any version.</p>
+
+<h2 id="stability" data-index="compatibility; versioning">What you can count on</h2>
+<ul>
+<li><strong>Versions follow <a href="https://semver.org">semantic versioning</a>.</strong> What breaks a program goes to another major version, with another import path, as v2 has. <a href="../maintainers/releases.html">Commits and releases</a> says how a change gets its number.</li>
+<li><strong>This version opens the indexes written by any release since v1.9.0.</strong> <a href="file-format.html#versions">File format</a> has the list.</li>
+</ul>
+</main>
+</body>
+</html>

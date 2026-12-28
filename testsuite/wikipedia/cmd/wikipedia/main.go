@@ -12,8 +12,8 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/RogueTeam/textiplex/pool"
-	"github.com/RogueTeam/textiplex/testsuite/wikipedia"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/testsuite/wikipedia"
 )
 
 const (

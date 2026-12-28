@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Package query - textiplex</title>
+<meta name="description" content="Reference of the queries as structures and of each step of a search: filter, score and sort." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="query, package">Package query</h1>
+<p class="lead"><code>import "github.com/RogueTeam/textiplex/v2/query"</code>. A query as a structure, and the steps of a search one by one. <a href="../searching/queries-in-code.html">Queries in code</a> shows how to use it.</p>
+
+<h2 id="queries">Queries</h2>
+<pre data-example="query.SimpleQuery">type SimpleQuery struct {
+	// Or is used to concat more than one
+	// Simple Query in chain as OR
+	// like +id:1 OR +id:2
+	// The output of the previous query will the values of id:1 + id:2 which was not possible in previous examples
+	Operator JoinOperator
+	Shoulds  Clause
+	Musts    Clause
+	// Must not will not make use of boost
+	MustNots Clause
+}</pre>
+<pre data-example="query.JoinOperator">type JoinOperator uint8</pre>
+<pre data-example="query.JoinOperatorNone">const (
+	JoinOperatorNone JoinOperator = iota
+	JoinOperatorAnd
+	JoinOperatorAndNot
+	JoinOperatorOr
+)</pre>
+<pre data-example="query.Clause">type Clause struct {
+	Keywords      []*Keyword
+	FieldKeywords []*ClauseEntry[Keyword]
+	FieldRanges   []*ClauseEntry[Range]
+	Phrases       []*Phrase
+}</pre>
+<pre data-example="query.Clause.Keyword">func (c *Clause) Keyword(kw []byte, boost float32, fuzzy int)</pre>
+<pre data-example="query.Clause.FieldKeyword">func (c *Clause) FieldKeyword(field uint64, kw []byte, boost float32, fuzzy int)</pre>
+<p><code>kw</code> is a term, as the tokenizer of the field returns it. <code>fuzzy</code> is how many typos it allows.</p>
+<pre data-example="query.Clause.FieldRange">func (c *Clause) FieldRange(field uint64, lo, hi []byte, mode RangeCaptureMode, boost float32)</pre>
+<p>A limit that is <code>nil</code> leaves that side open.</p>
+<pre data-example="query.Clause.Phrase">func (c *Clause) Phrase(field uint64, terms [][]byte, boost float32)</pre>
+<pre data-example="query.Clause.Count">// Count returns how many conditions the clause has. Phrases are not one: they
+// score, they do not match.
+func (c *Clause) Count() (count int)</pre>
+<pre data-example="query.Keyword">type Keyword struct {
+	Boost float32
+	Fuzzy int
+	Value []byte
+}</pre>
+<pre data-example="query.Range">type Range struct {
+	CaptureMode RangeCaptureMode
+	Boost       float32
+	Low, High   []byte
+}</pre>
+<pre data-example="query.RangeCaptureMode">type RangeCaptureMode int</pre>
+<pre data-example="query.RangeCaptureModeNone">const (
+	RangeCaptureModeNone RangeCaptureMode = iota
+	RangeCaptureModeLeft
+	RangeCaptureModeRight
+	RangeCaptureModeBoth
+)</pre>
+<p><code>Left</code> includes the low limit, <code>Right</code> the high one, and <code>Both</code> both.</p>
+<pre data-example="query.Phrase">// Phrase is a query value of several terms, like "new york". Its terms are also
+// keywords of the clause and those decide what matches; the phrase only adds to
+// the score of the documents where its terms are together. See PhraseScore.
+type Phrase struct {
+	// Field to look for the phrase in. Zero looks in every field
+	FieldHash uint64
+	Boost     float32
+	// Terms in the order of the phrase
+	Terms [][]byte
+}</pre>
+<pre data-example="query.ClauseEntry">type ClauseEntry[T Keyword | Range] struct {
+	FieldHash uint64
+	Value     T
+}</pre>
+
+<h2 id="searcher" data-index="Searcher, reference">Searcher</h2>
+<pre data-example="query.Searcher">type Searcher struct {
+	Storage           *storage.Storage
+	BM25Saturation    float32
+	BM25LengthPenalty float32
+	// Most terms one fuzzy keyword ("term~k") expands to in each field.
+	// Zero selects levenshtein.DefaultM; a negative value disables fuzzy matching.
+	LevenshteinM int
+	// Largest edit distance a fuzzy keyword ("term~k") may use; larger k values
+	// are capped to it, and to levenshtein.MaxK. Zero, the default, disables
+	// fuzzy matching, as does a negative value: a fuzzy keyword then matches its
+	// exact term only. Fuzzy matching runs a Levenshtein automaton over the
+	// field's whole term dictionary for every field the term is missing from,
+	// so it is opt-in.
+	LevenshteinMaxK int
+	// Performance optimization path
+	ForceSimd bool
+}</pre>
+<pre data-example="query.New">func New(s *storage.Storage) (searcher *Searcher)</pre>
+<p>A search is three calls, in this order, with the same context:</p>
+<pre data-example="query.Searcher.FilterDocuments">// Filter the documents id index into the destination bitmap
+// the idea is to filter first the score results based on conditions.
+// ctx.Bitmap is replaced, so a reused QueryContext never carries the previous
+// query's documents into this one (the Must path used to overwrite it but the
+// Should path, and a Must without matches, left them in).
+func (s *Searcher) FilterDocuments(ctx *QueryContext, qs []*SimpleQuery)</pre>
+<pre data-example="query.Searcher.BM25Score">// BM25Score fills ctx.Scores with the BM25 score of every document in
+// ctx.Bitmap. Musts are scored first, then Shoulds, matching the original
+// summation order so the floating point result is bit-for-bit identical. The
+// phrases of the query, if any, are added last.
+//
+// The hot path materializes the bitmap once into an ascending candidates
+// slice and accumulates into a dense []float64 aligned to it, rather than
+// writing the score map on every term-document pair. The bitmap is immutable
+// during scoring, so position i in candidates is the same document across
+// every term walk. That single ToArray call replaces one iterator allocation
+// and one heap batch buffer per term walk, turns every walk into a plain
+// slice range, lets every per-term write land on a slice instead of a hashed
+// map, and collapses the map writes into one final pass.
+func (s *Searcher) BM25Score(ctx *QueryContext, qs []*SimpleQuery)</pre>
+<pre data-example="query.Searcher.FieldScore">// FieldScore ranks the documents of ctx.Bitmap by their values in a field,
+// ascending in byte order, which is numeric order for the sortable numeric
+// encodings. A document is ranked by its smallest value in the field; equal
+// values rank by document index.
+//
+// It leaves ctx.Scoring.Scores holding every document of ctx.Bitmap in rank
+// order: first the documents with a value, scored cardinality, cardinality-1,
+// ... down, then the documents without a value in the field (all of them when
+// the field does not exist), in document order with score 0. Sorting does not
+// filter: those documents still match the query, they just have no value to
+// rank by. The scores are written in rank order and marked Ranked, so
+// ResolveScores keeps that order without looking at them, which keeps the
+// ranking exact past 2^24 candidates, where float32 can no longer tell
+// consecutive ranks apart.
+//
+// Unlike after BM25Score, ctx.Scoring.Scores is not in document order
+// afterwards, so Scoring.Add and Scoring.Get do not apply to it.
+func (s *Searcher) FieldScore(ctx *QueryContext, fieldHash uint64)</pre>
+<pre data-example="query.Searcher.ResolveScores">// Once a filtering and scoring are done, next step of a searching algorithm
+// Resolves the ctx to an actual idx slice, best score first.
+//
+// Scores marked Ranked (FieldScore writes them in their final order) are kept
+// as they are: FieldScore's ranks past 2^24 can round to the same float32, so
+// sorting would reorder them. Other scores are sorted best first, equal scores
+// by document index: a total order, so the result does not depend on the sort
+// algorithm or on the other scores, and pages fetched with skip neither overlap
+// nor miss documents. Scores that are already in that order (all equal, say)
+// cost one linear pass: the sort detects them.
+func (s *Searcher) ResolveScores(ctx *QueryContext, doCopy bool) (scores []Score)</pre>
+
+<h2 id="results" data-index="QueryContext; Score">Results</h2>
+<pre data-example="query.QueryContext">// Query context intended to be cached and reused by caller on each search
+type QueryContext struct {
+	Bitmap  roaring.Bitmap
+	Scoring Scoring
+}</pre>
+<p>After <code>FilterDocuments</code>, <code>Bitmap</code> has the documents that match, by their place in the index.</p>
+<pre data-example="query.Scoring">type Scoring struct {
+	Scores []Score
+	// Scores are already in their final order, best first (FieldScore writes
+	// them so): ResolveScores keeps them as they are. Reset clears it.
+	Ranked bool
+}</pre>
+<pre data-example="query.Score">type Score struct {
+	Index uint32
+	Value float32
+}</pre>
+<pre data-example="query.Scoring.Len">func (s *Scoring) Len() (n int)</pre>
+<pre data-example="query.Scoring.Get">func (s *Scoring) Get(guess int, idx uint32) (score float32)</pre>
+<pre data-example="query.Scoring.Add">func (s *Scoring) Add(guess int, idx uint32, score float32) (i int)</pre>
+<pre data-example="query.Scoring.BinarySearch">func (s *Scoring) BinarySearch(guess int, docIdx uint32) (i int, found bool)</pre>
+<pre data-example="query.Scoring.Reset">func (s *Scoring) Reset(src *roaring.Bitmap)</pre>
+<p><code>Add</code>, <code>Get</code> and <code>BinarySearch</code> look for a document from <code>guess</code> on. The scores are in the order of the documents, so whoever goes through several of them in order starts each time where the last one was.</p>
+<p><code>Add</code> does not check that the document is there. With one that did not match, the points go to the next one, or it panics if there is none.</p>
+
+<h2 id="ranking">Ranking</h2>
+<pre data-example="query.InverseDocumentFrequency">// IDF returns the Inverse Document Frequency for a single term.
+// It answers: "how surprising is it to see this term in a document?"
+// Document Count is the total number of documents indexed
+// Token Document Frequency is how many documents contains the supplied token at least once
+func InverseDocumentFrequency(docCount, tokenDocFreq uint64) float32</pre>
+<pre data-example="query.DefaultSaturation">const (
+	DefaultSaturation    = 1.2
+	DefaultLengthPenalty = 0.75
+)</pre>
+<pre data-example="query.MaxPhraseTerms">// MaxPhraseTerms is how many terms of a phrase PhraseScore looks at, the first
+// ones. It bounds the work a long query can ask for in every document.
+const MaxPhraseTerms = 32</pre>
+<pre data-example="query.Searcher.PhraseScore">// PhraseScore adds the score of p to every document of ctx.Bitmap that holds
+// all its terms in the same field. It needs a field indexed with positions; the
+// documents without them get nothing.
+//
+// The phrase is scored as one more BM25 term, whose IDF is the sum of the ones
+// of its terms and whose frequency in a document is
+//
+//   - how many times the exact phrase occurs, if it does
+//   - 1/(1+gap) otherwise, where gap is how many tokens out of place its terms
+//     are where they are closest: 1 for "new york" in "new old york"
+//
+// so an exact phrase counts more than terms that are only close, and close
+// terms more than distant ones.
+func (s *Searcher) PhraseScore(ctx *QueryContext, p *Phrase, saturation, lengthPenalty float32)</pre>
+<pre data-example="query.Searcher.ScalarAccumulateBM25">func (s *Searcher) ScalarAccumulateBM25(ctx *QueryContext, state *ClauseState, saturation, lengthPenalty float32)</pre>
+<p>Adds the points of a clause to every document. It is <a href="../maintainers/scoring.html#loop">the loop where searches spend their time</a>.</p>
+<pre data-example="query.UnrollingFactor">const (
+	UnrollingFactor = 8 // AVX 256-bit (32 bytes) = 8 x sizeof(float32)
+	UnrollMask      = UnrollingFactor - 1
+)</pre>
+<pre data-example="query.ManyIteratorBatchSize">const ManyIteratorBatchSize = 8</pre>
+<pre data-example="query.ForceSimd">var ForceSimd = os.Getenv(ForceSimdEnv) != ""</pre>
+<pre data-example="query.ForceSimdEnv">const ForceSimdEnv = "FORCE_SIMD"</pre>
+<p>Only with <a href="../operating/performance.html#simd">the SIMD version</a>.</p>
+
+<h2 id="iterate" data-index="Iter; IterCond">Visit the terms of a clause</h2>
+<p>To write a step of your own. <a href="../maintainers/querying.html#iter">Inside a query</a> explains the difference between the two.</p>
+<pre data-example="query.Searcher.Iter">// Iterates about the matching fields + Tokens ignoring those entries that doesn't contain any token.
+// An unfielded keyword is reported once per field that holds it, so the handler
+// knows the field the tokens belong to (BM25 needs its lengths).
+//
+// An unfielded keyword visits the fields in Storage.Fields.SortedFields order,
+// which is fixed: BM25 adds each field's contribution to a document's float32
+// score in visiting order, so identical queries score identically, bit for bit.
+func (s *Searcher) Iter(c *Clause, handle HandleClauseFunc)</pre>
+<pre data-example="query.Searcher.IterCond">// Same as Iter but also call handle when there is no tokens available for the clause.
+// The return value of handle is used to early stop the query.
+//
+// handle is called exactly once per clause entry. For an unfielded keyword the
+// tokens of every field that holds it are reported together (state.Field is
+// nil): the keyword is one condition met by a document holding it in any field,
+// not one condition per field.
+func (s *Searcher) IterCond(c *Clause, handle HandleClauseCondFunc)</pre>
+<pre data-example="query.HandleClauseFunc">type HandleClauseFunc func(state *ClauseState)</pre>
+<pre data-example="query.HandleClauseCondFunc">type HandleClauseCondFunc func(state *ClauseState) (next bool)</pre>
+<pre data-example="query.ClauseState">type ClauseState struct {
+	Boost float32
+	// Field the tokens belong to. IterCond leaves it nil for an unfielded
+	// keyword, whose tokens can come from several fields.
+	Field *storage.Field
+	// Token references
+	Tokens []*storage.Token
+}</pre>
+</main>
+</body>
+</html>

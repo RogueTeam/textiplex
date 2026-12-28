@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Logs and events - textiplex</title>
+<meta name="description" content="One index per day, the most recent events first, searches that cross several days, and deleting what is old." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="logs; events; time series; retention">Logs and events</h1>
+<p class="lead">Events arrive all the time, are read from the last one back, and are worth less every day. Keep an index per day: writing is always small, and forgetting is deleting a directory.</p>
+
+<h2 id="write">Write each day</h2>
+<pre data-example="Event">type Event struct {
+	ID, Level, Service, Message string
+	At                          time.Time
+}</pre>
+<pre data-example="func:writeDay">// writeDay writes the events of one day as an index of its own, like
+// logs/2024-05-01.
+func writeDay(root string, day time.Time, events []Event) (err error) {
+	directory := filepath.Join(root, day.Format(time.DateOnly))
+	if err = os.MkdirAll(directory, 0o755); err != nil {
+		return err
+	}
+	tokens := pool.New[storage.TokenDefinition](4096)
+	defs := pool.New[storage.FieldDefinition](1024)
+	batch := fields.NewBatch(len(events))
+	for _, event := range events {
+		level, service, message, at := defs.Get(), defs.Get(), defs.Get(), defs.Get()
+		size := fields.KeywordField(level, tokens, "level", []byte(event.Level))
+		size += fields.KeywordField(service, tokens, "service", []byte(event.Service))
+		size += fields.TextField(message, tokens, "message", []byte(event.Message), en.Tokenizer)
+		size += fields.TimeField(at, tokens, "at", event.At.Truncate(time.Second))
+		batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(event.ID)}, size, level, service, message, at)
+	}
+	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: os.TempDir()}
+	if err = writer.Batch(batch); err != nil {
+		return err
+	}
+	return writer.Merge()
+}</pre>
+<ul>
+<li>Times are cut to the second. With nanoseconds every event would have <a href="../indexing/dates.html#limits">a different value</a>, and ranges would be slow.</li>
+<li>Collect the events of the day in batches, call <code>writer.Batch</code> every few minutes and <code>writer.Merge</code> when somebody is going to read them, or once when the day ends. This example does everything at once.</li>
+</ul>
+
+<h2 id="read">The most recent first</h2>
+<pre data-example="func:latest">// latest returns the last events that a query finds, the most recent first. It
+// opens the days from the last one back, and stops when it has enough.
+func latest(root, text string, most int) (ids []string, err error) {
+	days, err := os.ReadDir(root) // sorted by name, which is by date
+	if err != nil {
+		return nil, err
+	}
+	for _, day := range slices.Backward(days) {
+		reader := textiplex.Reader{
+			DefaultTokenizer: en.Tokenizer,
+			FieldTokenizers: map[uint64]tokenizer.Tokenizer{
+				xxh3.HashString("level"):   keyword.Tokenizer,
+				xxh3.HashString("service"): keyword.Tokenizer,
+				xxh3.HashString("at"):      Timestamps,
+			},
+		}
+		if err = reader.Reset(filepath.Join(root, day.Name())); err != nil {
+			return nil, err
+		}
+		found, err := reader.QueryString(0, textiplex.SortField(xxh3.HashString("at")), true, text)
+		if err == nil {
+			for id := range found {
+				if len(ids) == most {
+					break
+				}
+				ids = append(ids, string(id))
+			}
+		}
+		reader.Close()
+		if err != nil || len(ids) == most {
+			return ids, err
+		}
+	}
+	return ids, nil
+}</pre>
+<pre data-example="logs">fmt.Println(latest(root, "+level:error", 2))
+fmt.Println(latest(root, "+service:billing +bank", 10))
+fmt.Println(latest(root, `+at:&gt;="2024-05-02T10:00:00Z"`, 10))
+// END</pre>
+<pre data-output="logs">[b2 b1] &lt;nil&gt;
+[b3 b2 a1] &lt;nil&gt;
+[b3 b2] &lt;nil&gt;</pre>
+<ul>
+<li>The results of a day are <a href="../searching/sorting.html">sorted by time</a>, reversed. The days are visited from the last one, so everything comes out in order.</li>
+<li>It stops as soon as it has enough. The last errors are almost always in today's index, and the rest is not even opened.</li>
+<li><code>Timestamps</code> is <a href="../analysis/custom.html#timestamps">the tokenizer</a> that understands times and not only dates.</li>
+</ul>
+<p>This code opens the indexes for every search, which takes milliseconds. In a service, keep the readers open and add a new one each day.</p>
+
+<h2 id="retention">Delete what is old</h2>
+<pre data-lang="go">os.RemoveAll(filepath.Join(root, "2024-02-01"))</pre>
+<p>Close its reader before, if you keep it open. That is the complete policy of retention.</p>
+
+<h2 id="fields">Which fields</h2>
+<ul>
+<li><strong>Keywords for what you filter by:</strong> level, service, host, status, the id of the request.</li>
+<li><strong>Text for the message.</strong> If you search for identifiers inside of it, remember that <a href="../analysis/tokenizers.html#rules">the tokenizer cuts them</a>: <code>user-4821</code> is two words. In quotes, <code>"user-4821"</code> looks for both.</li>
+<li><strong>No field for what you only show.</strong> The complete event stays wherever you keep it, and the index has its id. The position of the line in a file makes a good one.</li>
+</ul>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/keyword"
+	"github.com/zeebo/xxh3"
+)</pre>
+</details>
+</main>
+</body>
+</html>

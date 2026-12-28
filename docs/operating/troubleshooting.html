@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Troubleshooting - textiplex</title>
+<meta name="description" content="Problems by what you see: searches that find nothing, or too much, error messages, memory and speed." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="troubleshooting; problems; errors, common; FAQ">Troubleshooting</h1>
+<p class="lead">Look for what you see. Most problems are a field that is analyzed in one way when indexing and in another one when searching.</p>
+
+<h2 id="nothing" data-index="no results; empty results">A search finds nothing</h2>
+<p>Go through this list in order:</p>
+<ol>
+<li><strong>The tokenizer of the field.</strong> A keyword or a number that is not in <code>FieldTokenizers</code> is analyzed as text and never matches. There is no error. <a href="../indexing/fields.html#kinds">The table</a> says which one it needs.</li>
+<li><strong>The terms.</strong> Print what the tokenizer returns for the value and for the query. They have to be the same: <a href="../analysis/tokenizers.html#debug">how</a>. Then look at <a href="../searching/queries-in-code.html#values">the terms of the index</a>.</li>
+<li><strong>Capital letters.</strong> In keywords they matter, and in the name of the field too.</li>
+<li><strong><code>AllField</code>.</strong> If it is set, a word without a field is only looked for there.</li>
+<li><strong>A date.</strong> <code>added:2024-01-10</code> is midnight. <a href="../indexing/dates.html#queries">A day is a range</a>.</li>
+<li><strong>A number followed by letters.</strong> <code>48h</code> and <code>2fa</code> <a href="../searching/query-language.html#quotes">need quotes</a>.</li>
+<li><strong>A value of more than 128 bytes.</strong> Only <a href="../indexing/keywords.html#long">its beginning</a> finds it.</li>
+<li><strong>Only conditions with <code>-</code>.</strong> They need <a href="../searching/query-language.html#conditions">something to take documents from</a>.</li>
+<li><strong>The index.</strong> Did you open the new one? <code>len(reader.Storage.DocumentsIds)</code> says how many documents it has.</li>
+</ol>
+
+<h2 id="too-much" data-index="too many results">A search finds too much</h2>
+<ul>
+<li><strong>The words are optional.</strong> With no <code>+</code>, one word is enough. With some, the others only rank.</li>
+<li><strong>A condition disappeared.</strong> <code>+year:abc</code> <a href="../searching/query-language.html#empty">is not a condition</a>, and neither is a stop word.</li>
+<li><strong>Only one end of the range has a <code>+</code>.</strong> <a href="../searching/ranges.html#ranges">Both need it</a>.</li>
+<li><strong>It is a phrase.</strong> Quotes <a href="../searching/phrases.html#rank">do not filter</a>.</li>
+<li><strong>A fuzzy term.</strong> With short words, almost <a href="../searching/fuzzy.html#limits">everything is similar</a>.</li>
+</ul>
+
+<h2 id="excludes">A search excludes too much</h2>
+<p><code>-"new york"</code> leaves out every document with <em>new</em> or with <em>york</em>. <a href="../searching/query-language.html#quotes">Excluding is by word</a>.</p>
+
+<h2 id="order">The order is not what I expected</h2>
+<ul>
+<li><strong>A filter is counting.</strong> <code>genre:novel</code> gives points like any word. Give it <a href="../searching/ranges.html#filters">a weight of zero</a>.</li>
+<li><strong>The document is long.</strong> A word in a short text <a href="../searching/ranking.html#chart">counts more</a>.</li>
+<li><strong>The word is rare in one field and common in another.</strong> Without a field, each one has its own rarity.</li>
+<li>Print <a href="../searching/queries-in-code.html#scores">the scores</a> to see it.</li>
+</ul>
+
+<h2 id="messages">Error messages</h2>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>directory must contain only one segment</code></td>
+<td>Call <code>writer.Merge</code> before opening it. If you opened it already once, <a href="../searching/reader.html#reset">the reader is now closed</a></td>
+</tr>
+<tr>
+<td><code>directory is empty</code></td>
+<td>There is no <code>.seg</code> in it. Was the batch written there?</td>
+</tr>
+<tr>
+<td><code>no searcher is configured</code></td>
+<td><code>Reset</code> was not called, or it failed</td>
+</tr>
+<tr>
+<td><code>unexpected token "-"</code></td>
+<td>A negative number <a href="../indexing/numbers.html#queries">without quotes</a></td>
+</tr>
+<tr>
+<td><code>lexer: invalid input text</code></td>
+<td>A sign where a word should start, or a <code>:</code> inside of a value. <a href="../searching/query-language.html#quotes">Quote it</a></td>
+</tr>
+<tr>
+<td><code>invalid quoted string</code></td>
+<td>A <code>\</code> alone inside of quotes. Write <code>\\</code></td>
+</tr>
+<tr>
+<td><code>value longer than MaxRawValueSize bytes</code></td>
+<td>The id of a document has more than 128 bytes</td>
+</tr>
+<tr>
+<td><code>failed to list directory</code></td>
+<td>The directory does not exist. The <code>Writer</code> does not create it</td>
+</tr>
+<tr>
+<td><code>storage: corrupt index</code></td>
+<td>The file is <a href="reliability.html#damaged">damaged</a>, or it is not an index</td>
+</tr>
+<tr>
+<td><code>storage: unsupported index version</code></td>
+<td>It was written by <a href="reliability.html#versions">a newer release</a></td>
+</tr>
+<tr>
+<td><code>positions do not match the tokens of the field</code></td>
+<td>A <code>FieldDefinition</code> written by hand has positions that do not add up</td>
+</tr>
+<tr>
+<td><code>unexpected fault address</code></td>
+<td>Something <a href="reliability.html#in-use">overwrote the file while it was open</a></td>
+</tr>
+</tbody>
+</table>
+<p><a href="../reference/errors.html">Errors</a> has the complete list, with the variables to compare them.</p>
+
+<h2 id="memory" data-index="out of memory; OOM">It takes too much memory</h2>
+<ul>
+<li><strong>While indexing</strong>: smaller batches, or fewer goroutines. <a href="../indexing/batches.html#size">The numbers</a>.</li>
+<li><strong>While searching</strong>: it is probably <a href="memory.html#reading">the page cache</a>, which is not a problem.</li>
+<li><strong>Killed in a container while indexing</strong>: set <code>GOMEMLIMIT</code> below the limit of the container.</li>
+</ul>
+
+<h2 id="slow">It is slow</h2>
+<ul>
+<li><strong>The first search</strong>, and then not: the index <a href="performance.html#cold">was not in memory</a>.</li>
+<li><strong>One query in particular</strong>: look for <a href="performance.html#searching">these</a>.</li>
+<li><strong>Merging</strong>: it is disk. A merge writes the whole index once per round.</li>
+</ul>
+
+<h2 id="large">The index is larger than I expected</h2>
+<ul>
+<li>Does it have <a href="../indexing/positions.html#cost">positions</a>?</li>
+<li>Is there a field with <a href="memory.html#size">a different value in each document</a>?</li>
+<li>Are there <a href="../indexing/text.html#stop-words">stop words</a> in long texts?</li>
+</ul>
+
+<h2 id="report" data-index="reporting a bug">Still there?</h2>
+<p>Open <a href="https://github.com/RogueTeam/textiplex/issues">an issue</a> with a program that shows it. <a href="../start/first-index.html">Your first index</a> is a good start: change its documents and its query until the problem appears.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Inside merging - textiplex</title>
+<meta name="description" content="How two segments become one without loading them, and the order of operations on disk that makes a crash harmless." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="merging, inside; Merger, inside">Inside merging</h1>
+<p class="lead">Merging two segments is walking them at the same time and writing a third one. All of the difficulty is in doing it with a few buffers, and in the order of the last operations.</p>
+
+<h2 id="pairs">The order of pairs</h2>
+<p><code>Writer.Merge</code> lists the segments by name and joins the first with the second, the third with the fourth, and so on, up to <code>MaxWorkers</code> at the same time. Then it lists them again. The new ones have higher numbers, so they go to the end.</p>
+<p>The documents of a segment stay together and in order. The order between segments depends on the number that each merge takes when it starts, and several start at the same time. So nobody should count on the order of documents of different batches.</p>
+
+<h2 id="merge">One merge</h2>
+<figure>
+<div class="scroll">
+<svg class="wide" viewBox="0 0 760 230" role="img" aria-label="Each region of the new segment is written from the same region of A and then of B">
+<text class="strong" x="60" y="26" text-anchor="middle">A</text>
+<rect class="fill" x="90" y="4" width="70" height="34" />
+<text x="125" y="26" text-anchor="middle">ids</text>
+<rect class="fill" x="160" y="4" width="110" height="34" />
+<text x="215" y="26" text-anchor="middle">frequencies</text>
+<rect class="fill" x="270" y="4" width="110" height="34" />
+<text x="325" y="26" text-anchor="middle">positions</text>
+<rect class="fill" x="380" y="4" width="120" height="34" />
+<text x="440" y="26" text-anchor="middle">fields</text>
+<rect class="fill" x="500" y="4" width="90" height="34" />
+<text x="545" y="26" text-anchor="middle">lists</text>
+<text class="strong" x="60" y="120" text-anchor="middle">new</text>
+<rect class="box" x="90" y="96" width="130" height="38" />
+<text x="155" y="120" text-anchor="middle">ids</text>
+<rect class="box" x="220" y="96" width="150" height="38" />
+<text x="295" y="120" text-anchor="middle">frequencies</text>
+<rect class="box" x="370" y="96" width="130" height="38" />
+<text x="435" y="120" text-anchor="middle">positions</text>
+<rect class="box" x="500" y="96" width="140" height="38" />
+<text x="570" y="120" text-anchor="middle">fields</text>
+<rect class="box" x="640" y="96" width="110" height="38" />
+<text x="695" y="120" text-anchor="middle">lists</text>
+<text class="strong" x="60" y="214" text-anchor="middle">B</text>
+<rect class="fill" x="90" y="192" width="70" height="34" />
+<text x="125" y="214" text-anchor="middle">ids</text>
+<rect class="fill" x="160" y="192" width="110" height="34" />
+<text x="215" y="214" text-anchor="middle">frequencies</text>
+<rect class="fill" x="270" y="192" width="110" height="34" />
+<text x="325" y="214" text-anchor="middle">positions</text>
+<rect class="fill" x="380" y="192" width="120" height="34" />
+<text x="440" y="214" text-anchor="middle">fields</text>
+<rect class="fill" x="500" y="192" width="90" height="34" />
+<text x="545" y="214" text-anchor="middle">lists</text>
+<path class="ink" d="M125 38L128.4 86.0" />
+<path class="tip" d="M129 94L124.4 86.3L132.4 85.7Z" />
+<path class="ink" d="M125 192L175.3 141.7" />
+<path class="tip" d="M181 136L178.2 144.5L172.5 138.8Z" />
+<path class="ink" d="M215 38L259.7 88.0" />
+<path class="tip" d="M265 94L256.7 90.7L262.7 85.4Z" />
+<path class="ink" d="M215 192L317.9 139.6" />
+<path class="tip" d="M325 136L319.7 143.2L316.1 136.1Z" />
+<path class="ink" d="M325 38L402.3 89.6" />
+<path class="tip" d="M409 94L400.1 92.9L404.6 86.2Z" />
+<path class="ink" d="M325 192L453.6 139.0" />
+<path class="tip" d="M461 136L455.1 142.7L452.1 135.3Z" />
+<path class="ink" d="M440 38L535.0 90.1" />
+<path class="tip" d="M542 94L533.1 93.7L536.9 86.6Z" />
+<path class="ink" d="M440 192L590.5 138.7" />
+<path class="tip" d="M598 136L591.8 142.4L589.1 134.9Z" />
+<path class="ink" d="M545 38L665.7 90.8" />
+<path class="tip" d="M673 94L664.1 94.5L667.3 87.1Z" />
+<path class="ink" d="M545 192L709.4 138.5" />
+<path class="tip" d="M717 136L710.6 142.3L708.2 134.7Z" />
+</svg>
+</div>
+<figcaption>Each region of the new segment has what was in the same region of A, and then of B. The documents of B go after the ones of A, so every reference to them grows by the number of documents of A.</figcaption>
+</figure>
+<p>The documents of A keep their numbers. The ones of B go after them, so all their numbers grow by the number of documents of A, <code>DocumentOffset</code>. That is the only thing that changes in what comes from B.</p>
+<p><code>Merger.Merge</code> writes the regions in order:</p>
+<ol>
+<li><strong>Ids.</strong> The table of A, and the one of B.</li>
+<li><strong>Token frequencies</strong>, in <code>preparationPass</code>. Fields that only A has, then the ones that only B has, and then the ones in both, called <em>collisions</em>. In these it walks the two tables of terms, as they are sorted, and for a term that is in both it writes the frequencies of A and then the ones of B. The result is already in order.</li>
+<li><strong>Fields.</strong> The same walk again, now writing headers, lengths and terms with their new places.</li>
+<li><strong>Posting lists.</strong> The ones that only A has are copied. The ones of B are moved, and the ones in both are joined.</li>
+<li><strong>Header and footer</strong>, once everything is known.</li>
+</ol>
+<p>The walk is done twice because frequencies go before terms in the file. The first time, it also counts the posting lists.</p>
+
+<h3 id="pending" data-index="PendingPostingList">Pending posting lists</h3>
+<p>Step 3 decides which lists make each new one, and step 4 writes them. In between there is a pair of numbers for each term, 16 bytes. With a hundred million terms that is 1.6 GB, too much for the heap. So they are in a <strong>mapped scratch file</strong>, in <code>TemporaryDirectory</code>. The system writes it to disk if it needs the memory. Its name is deleted as soon as it is open, so a crash cannot leave it behind.</p>
+
+<h3 id="positions" data-index="positions, merging">Positions</h3>
+<p>They are copied as they are: the position of a word in its text does not depend on the number of its document. Only the blocks are new, because each token frequency ends up in another place.</p>
+<p>They are written during step 2, at the same time as the frequencies and in the same order. Since the size of every table is known from the start, each one has its own writer at its own place in the file, over the same descriptor. That way it takes one walk instead of three.</p>
+<p>If only one of the segments has positions, the documents of the other leave their bits unset.</p>
+
+<h2 id="memory">Memory</h2>
+<p>One buffer of 4 MB, three of 1 MB if there are positions, a bitmap at a time, and up to 5 million headers of posting lists, 80 MB. It does not depend on the size of the segments. <strong>There is nothing on the heap for each term or for each document</strong>, and it has to stay that way.</p>
+
+<h2 id="damage">Damage</h2>
+<p>A merge checks what it copies: numbers of documents, lengths and bitmaps. If something is wrong it returns an error, and the two segments stay. It is better to stop than to write a good checksum over bad data and delete the original.</p>
+
+<h2 id="durability" data-index="durability, inside; fsync; rename">Durability</h2>
+<p><code>atomicFile</code>, in <code>storage/atomic.go</code>, writes every segment. The order is what matters:</p>
+<ol>
+<li>Create the file with another name, in the same directory.</li>
+<li>Write everything.</li>
+<li><code>fsync</code> the file. Its content is on disk.</li>
+<li>Rename it. It appears at once, complete.</li>
+<li><code>fsync</code> the directory. The name is on disk too.</li>
+</ol>
+<p>Without the third step, a power failure after renaming could leave a file with the right name and nothing inside. Without the fifth, the file could disappear.</p>
+<p>With <code>NoReplace</code>, the rename uses <code>RENAME_NOREPLACE</code> so that two writers can never replace each other's file, not even if they choose the same name at the same time.</p>
+
+<h2 id="crash" data-index="crash safety, inside; .parents">A crash in the middle of a merge</h2>
+<p>A merge deletes two files after writing a third one. If the process dies in between, the documents are there twice. This is what the record is for:</p>
+<figure>
+<div class="scroll">
+<svg class="wide" viewBox="0 0 760 196" role="img" aria-label="The steps of a merge on disk and what the next Merge does if the process dies between them">
+<path class="ink" d="M20 60H740" />
+<circle class="dot" cx="70" cy="60" r="6" />
+<text x="70" y="36" text-anchor="middle">write the record</text>
+<circle class="dot" cx="210" cy="60" r="6" />
+<text x="210" y="36" text-anchor="middle">write the new one</text>
+<circle class="dot" cx="350" cy="60" r="6" />
+<text class="strong" x="350" y="36" text-anchor="middle">rename it</text>
+<circle class="dot" cx="490" cy="60" r="6" />
+<text x="490" y="36" text-anchor="middle">delete A and B</text>
+<circle class="dot" cx="630" cy="60" r="6" />
+<text x="630" y="36" text-anchor="middle">delete the record</text>
+<path class="line" d="M78 92V100H342V92" />
+<text class="soft" x="210" y="124" text-anchor="middle">A and B are complete: the record is deleted</text>
+<path class="line" d="M358 92V100H732V92" />
+<text class="soft" x="545" y="124" text-anchor="middle">the new one is complete: A and B are deleted, and then the record</text>
+<text class="soft small" x="380" y="170" text-anchor="middle">If the process dies in one of these stretches, this is what the next Merge finds and does.</text>
+</svg>
+</div>
+<figcaption>A merge on disk. There is no moment with a document missing or repeated, because the rename decides which of the two sides counts.</figcaption>
+</figure>
+<p><code>&lt;output&gt;.seg.parents</code> has the names of A and B, and it is on disk before the new segment can appear. The next <code>Merge</code> starts by looking for these records:</p>
+<ul>
+<li><strong>The new segment is there</strong>: the merge finished. Delete A and B if they still are, and then the record.</li>
+<li><strong>It is not</strong>: the merge did not finish. A and B are complete. Delete the record.</li>
+</ul>
+<p>The names of the record are checked before deleting anything. A file that is not a segment is never touched.</p>
+<p>Temporary files of segments that never got their name are deleted as well. That is why <a href="../indexing/writer.html#merge"><code>Merge</code> must not run while a <code>Batch</code> does</a>: it would delete its file.</p>
+<p><code>claude/reviews/03-crash_test.go</code> starts a process that merges, kills it with <code>SIGKILL</code> at a random moment, and checks that no document is missing or repeated. Again and again. <strong>Run it after any change</strong> in <code>writer.go</code>, <code>atomic.go</code> or <code>merge.go</code>.</p>
+</main>
+</body>
+</html>

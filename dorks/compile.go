@@ -3,9 +3,9 @@ package dorks
 import (
 	"iter"
 
-	"github.com/RogueTeam/textiplex/query"
-	"github.com/RogueTeam/textiplex/tokenizer"
-	"github.com/RogueTeam/textiplex/tokenizer/keyword"
+	"github.com/RogueTeam/textiplex/v2/query"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/keyword"
 	"github.com/zeebo/xxh3"
 )
 
@@ -62,6 +62,9 @@ func prepareSimpleQuery(allField uint64, defTokenizer tokenizer.Tokenizer, field
 			fuzzy = *dork.Fuzzy
 		}
 
+		// Past these are the keywords of this dork
+		keywords, fieldKeywords := len(targetClause.Keywords), len(targetClause.FieldKeywords)
+
 		// 1. Bare keyword (no field, no value): free text, analyzed with the
 		//    default tokenizer and expanded into one entry per produced term.
 		//    Pinned to allField it is analyzed with that field's tokenizer, as
@@ -78,28 +81,48 @@ func prepareSimpleQuery(allField uint64, defTokenizer tokenizer.Tokenizer, field
 					targetClause.Keyword(token.Value, boost, fuzzy)
 				}
 			}
-			continue
+		} else {
+			fieldHash := xxh3.HashString(string(dork.Keyword))
+			match := dork.Match
+
+			// 2. Structured values are NEVER analyzed: numbers and dates are
+			//    sortable-encoded, and any range keeps its literal bound.
+			tokenizer := PickTokenizer(defTokenizer, fieldsTokenizer, fieldHash)
+			for tok := range tokenizer([]byte(match.Value)) {
+				switch match.Operator {
+				case MatchOperatorNone:
+					targetClause.FieldKeyword(fieldHash, tok.Value, boost, fuzzy)
+				case MatchOperatorGreater:
+					targetClause.FieldRange(fieldHash, tok.Value, nil, query.RangeCaptureModeRight, boost)
+				case MatchOperatorGreaterEqual:
+					targetClause.FieldRange(fieldHash, tok.Value, nil, query.RangeCaptureModeBoth, boost)
+				case MatchOperatorLess:
+					targetClause.FieldRange(fieldHash, nil, tok.Value, query.RangeCaptureModeLeft, boost)
+				case MatchOperatorLessEqual:
+					targetClause.FieldRange(fieldHash, nil, tok.Value, query.RangeCaptureModeBoth, boost)
+				}
+			}
 		}
 
-		fieldHash := xxh3.HashString(string(dork.Keyword))
-		match := dork.Match
-
-		// 2. Structured values are NEVER analyzed: numbers and dates are
-		//    sortable-encoded, and any range keeps its literal bound.
-		tokenizer := PickTokenizer(defTokenizer, fieldsTokenizer, fieldHash)
-		for tok := range tokenizer([]byte(match.Value)) {
-			switch match.Operator {
-			case MatchOperatorNone:
-				targetClause.FieldKeyword(fieldHash, tok.Value, boost, fuzzy)
-			case MatchOperatorGreater:
-				targetClause.FieldRange(fieldHash, tok.Value, nil, query.RangeCaptureModeRight, boost)
-			case MatchOperatorGreaterEqual:
-				targetClause.FieldRange(fieldHash, tok.Value, nil, query.RangeCaptureModeBoth, boost)
-			case MatchOperatorLess:
-				targetClause.FieldRange(fieldHash, nil, tok.Value, query.RangeCaptureModeLeft, boost)
-			case MatchOperatorLessEqual:
-				targetClause.FieldRange(fieldHash, nil, tok.Value, query.RangeCaptureModeBoth, boost)
+		// 3. A value of several terms is also a phrase, which ranks the documents
+		//    where they are together first. It changes no match: every term is
+		//    still a keyword of its own. MustNots do not score, so they need none.
+		if dork.Operator == OperatorMustNot {
+			continue
+		}
+		if added := targetClause.Keywords[keywords:]; len(added) > 1 {
+			terms := make([][]byte, len(added))
+			for i := range added {
+				terms[i] = added[i].Value
 			}
+			targetClause.Phrase(0, terms, boost)
+		}
+		if added := targetClause.FieldKeywords[fieldKeywords:]; len(added) > 1 {
+			terms := make([][]byte, len(added))
+			for i := range added {
+				terms[i] = added[i].Value.Value
+			}
+			targetClause.Phrase(added[0].FieldHash, terms, boost)
 		}
 	}
 

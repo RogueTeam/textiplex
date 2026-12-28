@@ -2,18 +2,19 @@ package textiplex_test
 
 import (
 	"slices"
+	"sync"
 	"testing"
 
-	"github.com/RogueTeam/textiplex"
-	"github.com/RogueTeam/textiplex/fields"
-	"github.com/RogueTeam/textiplex/levenshtein"
-	"github.com/RogueTeam/textiplex/pool"
-	"github.com/RogueTeam/textiplex/storage"
-	"github.com/RogueTeam/textiplex/tokenizer"
-	"github.com/RogueTeam/textiplex/tokenizer/en"
-	"github.com/RogueTeam/textiplex/tokenizer/es"
-	"github.com/RogueTeam/textiplex/tokenizer/integer"
-	"github.com/RogueTeam/textiplex/tokenizer/keyword"
+	"github.com/RogueTeam/textiplex/v2"
+	"github.com/RogueTeam/textiplex/v2/fields"
+	"github.com/RogueTeam/textiplex/v2/levenshtein"
+	"github.com/RogueTeam/textiplex/v2/pool"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/es"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/integer"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/keyword"
 	"github.com/stretchr/testify/assert"
 	"github.com/zeebo/xxh3"
 )
@@ -22,10 +23,11 @@ import (
 // Reader.QueryString.
 
 type readerDoc struct {
-	id       string
-	text     map[string]string // analyzed with the reader's default tokenizer
-	keywords map[string]string // fields.KeywordField
-	ints     map[string]int    // fields.IntegerField
+	id        string
+	text      map[string]string // analyzed with the reader's default tokenizer
+	positions map[string]string // same, with positions
+	keywords  map[string]string // fields.KeywordField
+	ints      map[string]int    // fields.IntegerField
 }
 
 // openReader indexes docs (in this order, one batch, merged) and opens a
@@ -54,6 +56,11 @@ func openReaderWith(t *testing.T, configure func(*textiplex.Reader), def tokeniz
 		for name, value := range doc.text {
 			field := fieldPool.Get()
 			size += fields.TextField(field, tokenPool, name, []byte(value), def)
+			defs = append(defs, field)
+		}
+		for name, value := range doc.positions {
+			field := fieldPool.Get()
+			size += fields.TextFieldWithPositions(field, tokenPool, name, []byte(value), def)
 			defs = append(defs, field)
 		}
 		for name, value := range doc.keywords {
@@ -369,4 +376,107 @@ func TestReaderAllFieldUsesItsTokenizer(t *testing.T) {
 		)
 		assert.New(t).Equal([]string{"alice"}, queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, "+ALICE +smith"))
 	})
+}
+
+// A quoted value ranks the documents with the exact phrase first and the ones
+// with its terms close together next. It returns the same documents as before:
+// only their order depends on the positions.
+func TestReaderPhrases(t *testing.T) {
+	texts := []readerDoc{
+		{id: "far", positions: map[string]string{"body": "new roads were opened last year outside of york"}},
+		{id: "one", positions: map[string]string{"body": "a new house was sold in the north last year"}},
+		{id: "exact", positions: map[string]string{"body": "she moved to a small flat in New York, alone"}},
+		{id: "close", positions: map[string]string{"body": "the new mayor of york opened a small road alone"}},
+		{id: "none", positions: map[string]string{"body": "nothing else happened that year"}},
+	}
+	plain := slices.Clone(texts)
+	for i := range plain {
+		plain[i].text, plain[i].positions = plain[i].positions, nil
+	}
+	reader, plainReader := openReader(t, en.Tokenizer, "", texts...), openReader(t, en.Tokenizer, "", plain...)
+	pinned := openReader(t, en.Tokenizer, "body", texts...)
+
+	for query, want := range map[string][]string{
+		`"new york"`:            {"exact", "close", "far", "one"},
+		`"New York"`:            {"exact", "close", "far", "one"},
+		`body:"new york"`:       {"exact", "close", "far", "one"},
+		`+"new york"`:           {"exact", "close", "far"},
+		`+body:"new york"`:      {"exact", "close", "far"},
+		`+"new york" -alone`:    {"far"},
+		`new-york`:              {"exact", "close", "far", "one"},
+		`"new york";0`:          {"close", "exact", "far", "one"},
+		`+year -"new york"`:     {"none"},
+		`+none:x || "new york"`: {"exact", "close", "far", "one"},
+	} {
+		t.Run(query, func(t *testing.T) {
+			assertions := assert.New(t)
+			got := queryIDs(t, reader, 0, textiplex.SortFieldBM25, false, query)
+			if query == `"new york";0` {
+				slices.Sort(got) // nothing scores
+			}
+			assertions.Equal(want, got)
+			assertions.ElementsMatch(want, queryIDs(t, plainReader, 0, textiplex.SortFieldBM25, false, query), "same documents without positions")
+		})
+	}
+	assert.New(t).Equal([]string{"exact", "close", "far", "one"}, queryIDs(t, pinned, 0, textiplex.SortFieldBM25, false, `"new york"`), "bare phrase pinned to AllField")
+	assert.New(t).Equal([]string{"far", "one"}, queryIDs(t, reader, 2, textiplex.SortFieldBM25, false, `"new york"`), "skip")
+}
+
+// Segments indexed before positions were enabled merge with the ones after it:
+// everything is found, and the phrase ranks the documents that have positions.
+func TestReaderMergesSegmentsWithAndWithoutPositions(t *testing.T) {
+	assertions := assert.New(t)
+
+	w := textiplex.Writer{TemporaryDirectory: t.TempDir(), Directory: t.TempDir(), VerifySegments: true}
+	tokenPool, fieldPool := pool.New[storage.TokenDefinition](64), pool.New[storage.FieldDefinition](64)
+	for segment := range 5 {
+		batch := fields.NewBatch(2)
+		for _, doc := range []struct{ id, text string }{{"exact", "in new york today"}, {"words", "york in today new"}} {
+			field := fieldPool.Get()
+			if segment%2 == 0 {
+				fields.TextField(field, tokenPool, "body", []byte(doc.text), en.Tokenizer)
+			} else {
+				fields.TextFieldWithPositions(field, tokenPool, "body", []byte(doc.text), en.Tokenizer)
+			}
+			batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(doc.id + "-" + string(rune('0'+segment)))}, 0, field)
+		}
+		assertions.NoError(w.Batch(batch))
+	}
+	if !assertions.NoError(w.Merge()) {
+		return
+	}
+	reader := textiplex.Reader{DefaultTokenizer: en.Tokenizer}
+	if !assertions.NoError(reader.Reset(w.Directory)) {
+		return
+	}
+	defer reader.Close()
+	assertions.NoError(reader.Storage.Verify())
+
+	got := queryIDs(t, &reader, 0, textiplex.SortFieldBM25, false, `+"new york"`)
+	if assertions.Len(got, 10) {
+		assertions.ElementsMatch([]string{"exact-1", "exact-3"}, got[:2])
+		assertions.ElementsMatch([]string{"words-1", "words-3"}, got[2:4])
+	}
+}
+
+// The first searches without a field sorted the fields of the index, all of them at
+// the same time and in the same place. It shows with -race.
+func TestReaderConcurrentFirstSearches(t *testing.T) {
+	assertions := assert.New(t)
+
+	reader := openReader(t, en.Tokenizer, "",
+		readerDoc{id: "fox", text: map[string]string{"title": "The fox", "body": "by the river"}},
+	)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			ids, err := reader.QueryString(0, textiplex.SortFieldBM25, false, "fox")
+			if assertions.NoError(err) {
+				for id := range ids {
+					assertions.Equal("fox", string(id))
+				}
+			}
+		})
+	}
+	wg.Wait()
 }

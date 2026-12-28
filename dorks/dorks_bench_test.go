@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/RogueTeam/textiplex/dorks"
-	"github.com/RogueTeam/textiplex/tokenizer/en"
+	"github.com/RogueTeam/textiplex/v2/dorks"
+	"github.com/RogueTeam/textiplex/v2/tokenizer/en"
 )
 
 // Query strings are parsed on every Reader.QueryString call, so their cost

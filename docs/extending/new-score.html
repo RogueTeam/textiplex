@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>A new score - textiplex</title>
+<meta name="description" content="Order results by something more than their words, such as sales or votes: how to write a function that adds points, what it costs, and how to make it part of the library." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="score, adding one; ranking, extending it; popularity">A new score</h1>
+<p class="lead">A score is a function that adds points to the documents that already matched. Everything it needs is exported, so it can live in your program without touching textiplex. This guide writes one that counts how much a field is worth, and ends with what it takes to put one in the library.</p>
+
+<h2 id="needed">1. Is it needed?</h2>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The title to count more than the body</td>
+<td><a href="../searching/ranking.html#boosts">A boost</a></td>
+</tr>
+<tr>
+<td>A category to go first</td>
+<td>A condition that is not required: <code>+lamp category:sale;5</code></td>
+</tr>
+<tr>
+<td>The newest first, and nothing else</td>
+<td><a href="../searching/sorting.html">Sort by the field</a></td>
+</tr>
+<tr>
+<td>Both the words and the number of sales to count</td>
+<td>This</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="context" data-index="QueryContext, for scores">2. What it works with</h2>
+<p>A search is four calls, and the third one is yours:</p>
+<ol>
+<li><code>FilterDocuments</code> decides <strong>which</strong> documents: <code>ctx.Bitmap</code> has them.</li>
+<li><code>BM25Score</code> makes <code>ctx.Scoring</code>, with a place for each of them, and adds the points of the words.</li>
+<li><strong>Your function adds more.</strong></li>
+<li><code>ResolveScores</code> sorts.</li>
+</ol>
+<p>To add points there is <code>ctx.Scoring.Add(guess, document, points)</code>. <code>guess</code> is what the previous call returned. It makes the next one faster, and it needs <a href="../maintainers/scoring.html#scoring">the documents to come in order</a>.</p>
+<aside class="careful">
+<strong>It does not check that the document matched</strong>
+<p>With one that did not, the points go to the next one of the results, or it panics if there is none. Always intersect with <code>ctx.Bitmap</code> first.</p>
+</aside>
+<p>After <code>FieldScore</code> it does not work: it leaves the results already sorted by the field.</p>
+
+<h2 id="write">3. Write it</h2>
+<pre data-example="func:ValueScore">// ValueScore adds points to the documents that match for their value in an
+// integer field, like their sales or their votes: weight × log2(1 + value). With
+// the logarithm, the first hundred sales count more than the next hundred.
+func ValueScore(s *query.Searcher, ctx *query.QueryContext, field uint64, weight float32) {
+	values, found := s.Storage.Fields.Map[field]
+	if !found || weight == 0 {
+		return
+	}
+	var bitmap roaring.Bitmap
+	for i := range values.Tokens {
+		token := &amp;values.Tokens[i]
+		encoded := token.Value.Bytes()
+		if len(encoded) != 8 {
+			continue // not an integer
+		}
+		value := numeric.DecodeInteger(encoded)
+		if value &lt;= 0 {
+			continue
+		}
+		points := weight * float32(math.Log2(1+float64(value)))
+
+		s.Storage.PostingLists.Bitmap(int64(token.PostingListIndex), &amp;bitmap)
+		var guess int
+		for _, document := range roaring.And(&amp;ctx.Bitmap, &amp;bitmap).ToArray() {
+			guess = ctx.Scoring.Add(guess, document, points)
+		}
+	}
+}</pre>
+<ul>
+<li><strong>It goes through the values, and not through the documents.</strong> The index can say which documents have a value, and not which value a document has. There is no such table.</li>
+<li>A value of <code>IntegerField</code> is 8 bytes. <code>numeric.DecodeInteger</code> turns them back into a number. If someone calls it with a field of text, those terms are ignored.</li>
+<li>The intersection leaves only the documents that matched, and in order.</li>
+<li><strong>The logarithm is a decision.</strong> Without it, something that sold ten thousand would always be first, whatever was searched.</li>
+</ul>
+
+<h2 id="use">4. Use it</h2>
+<p>With <a href="../searching/sample-library.html">the sample library</a>, and the floor of each book as if it were its popularity, first with a weight of 0 and then with 1:</p>
+<pre data-example="valueScore">for _, weight := range []float32{0, 1} {
+	var ctx query.QueryContext
+	reader.Searcher.FilterDocuments(&amp;ctx, queries)
+	reader.Searcher.BM25Score(&amp;ctx, queries)
+	ValueScore(reader.Searcher, &amp;ctx, xxh3.HashString("floor"), weight)
+	for _, score := range reader.Searcher.ResolveScores(&amp;ctx, false) {
+		fmt.Printf("%s %.2f  ", reader.Storage.DocumentsIds[score.Index].Value.Bytes(), score.Value)
+	}
+	fmt.Println()
+}
+// END</pre>
+<pre data-output="valueScore">atlas 1.36  harbor 1.14
+harbor 2.73  atlas 1.36</pre>
+<p>With words alone, <em>atlas</em> goes first. With the floor, <em>harbor</em> gets 1.58 points for being in the second one, and <em>atlas</em>, in the basement, gets none.</p>
+<p><strong>How much weight?</strong> The points of the words depend on how rare they are. A word that half of the documents have gives less than 1.6 points, and one that ten in a million have can give more than 20. The same weight that decides everything in the first search does nothing in the second. Try with real queries of both kinds. If you want it to count the same in all of them, multiply instead of adding: <code>ctx.Scoring.Scores</code> has the scores, and you can change them.</p>
+
+<h2 id="cost">5. What it costs</h2>
+<p>It reads a list of documents <strong>for each different value</strong>. A field with years has a hundred. One with sales can have a hundred thousand, and then it is like searching for a hundred thousand words.</p>
+<p>There is a way around it: <strong>index the points, and not the value</strong>. Instead of the sales, an integer field with their logarithm, rounded, has less than 40 different values for any number that you can sell.</p>
+
+<h2 id="rules">6. The rules</h2>
+<ul>
+<li><strong>It does not filter.</strong> A search returns everything that matches, with points or without them.</li>
+<li><strong>It does not take points away.</strong> A document with zero or less counts as <a href="../searching/sorting.html#without-value">not ranked</a>, and stays at the end in both directions.</li>
+<li><strong>The same query gives the same result</strong>, to the last bit. Do not go through a map, whose order changes: adding the same numbers in another order gives another sum.</li>
+<li><strong>It allocates nothing for each document.</strong> There can be millions.</li>
+<li><strong>With a weight of zero it returns at the beginning</strong>, so who does not use it does not pay for it.</li>
+</ul>
+
+<h2 id="library">7. Make it part of textiplex</h2>
+<p>Only if it is useful for anyone, and cannot be done well from outside. Then:</p>
+<ul>
+<li class="check"><label><input type="checkbox" /> Its file is <code>query/searcher_&lt;name&gt;.go</code>, with a method of <code>Searcher</code>.</label></li>
+<li class="check"><label><input type="checkbox" /> <code>Reader.score</code> calls it after <code>BM25Score</code>, only if it is configured.</label></li>
+<li class="check"><label><input type="checkbox" /> It is configured with a member of <code>Reader</code>, and <strong>its zero value is to do what was done before</strong>. <code>LevenshteinMaxK</code> is an example. The parameters of <code>QueryString</code> do not change.</label></li>
+<li class="check"><label><input type="checkbox" /> It does not go inside of <code>BM25Score</code>. That is <a href="../maintainers/scoring.html#loop">the loop</a> where the time goes, and there are two versions of it.</label></li>
+<li class="check"><label><input type="checkbox" /> A test with random documents, against the same calculation done in the slowest and simplest way.</label></li>
+<li class="check"><label><input type="checkbox" /> A test that the documents found are the same with it and without it.</label></li>
+<li class="check"><label><input type="checkbox" /> The benchmarks that exist <a href="../maintainers/measuring.html#budgets">do not change</a>, neither in time nor in allocations. And a new one, for the new cost.</label></li>
+<li class="check"><label><input type="checkbox" /> A section in <a href="../searching/ranking.html">Ranking</a>, with what it costs, and the method in <a href="../reference/query.html">Package query</a>.</label></li>
+<li class="check"><label><input type="checkbox" /> A commit: <code>feat: rank by the value of a field</code>.</label></li>
+</ul>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"math"
+	"github.com/RoaringBitmap/roaring/v2"
+	"github.com/RogueTeam/textiplex/v2/numeric"
+	"github.com/RogueTeam/textiplex/v2/query"
+)</pre>
+</details>
+</main>
+</body>
+</html>

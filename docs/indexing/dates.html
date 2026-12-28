@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dates and durations - textiplex</title>
+<meta name="description" content="Times are instants with nanoseconds: how to ask for a day, a range or an hour, time zones and durations." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="dates; times; TimeField; DurationField; durations">Dates and durations</h1>
+<p class="lead">A <code>TimeField</code> is an instant, to the nanosecond. In a query you write dates, and a date is its first instant.</p>
+<pre data-example="dates">tokens := pool.New[storage.TokenDefinition](64)
+defs := pool.New[storage.FieldDefinition](64)
+batch := fields.NewBatch(3)
+for id, at := range map[string]time.Time{
+	"midnight":  time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC),
+	"afternoon": time.Date(2024, 5, 1, 16, 45, 0, 0, time.UTC),
+	"next-day":  time.Date(2024, 5, 2, 0, 0, 0, 0, time.UTC),
+} {
+	field := defs.Get()
+	size := fields.TimeField(field, tokens, "at", at)
+	batch.Insert(storage.DocumentId{Value: storage.RawValueFrom(id)}, size, field)
+}
+
+reader := indexBatch(batch, map[uint64]tokenizer.Tokenizer{xxh3.HashString("at"): date.Tokenizer})
+defer reader.Close()
+// A date is an instant: its first one, in UTC
+show(reader, "at:2024-05-01")
+// The whole day is a range
+byTime := textiplex.SortField(xxh3.HashString("at"))
+ids, _ := reader.QueryString(0, byTime, false, "+at:&gt;=2024-05-01 +at:&lt;2024-05-02")
+for id := range ids {
+	fmt.Printf("%s ", id)
+}</pre>
+<pre data-output="dates">at:2024-05-01: midnight
+midnight afternoon</pre>
+
+<h2 id="queries" data-index="date ranges; day, whole">Ask for dates</h2>
+<p><code>date.Tokenizer</code> reads a date as <code>2006-01-02</code>, at midnight UTC. These queries run on <a href="../searching/sample-library.html">the sample library</a>, where <code>added</code> is a time:</p>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>added:&gt;=2024-01-11</code></td><td>From that day on</td><td class="result">runner letters clock</td></tr>
+<tr><td><code>added:&lt;2023-01-01</code></td><td>Before that year</td><td class="result">kitchen atlas</td></tr>
+<tr><td><code>+added:&gt;=2024-01-10 +added:&lt;2024-01-11</code></td><td><strong>One complete day</strong></td><td class="result">harbor york</td></tr>
+<tr><td><code>added:2024-01-10</code></td><td>Only what happened at midnight</td><td class="result"><em>nothing</em></td></tr>
+<tr><td><code>added:2024-1-10</code></td><td>Nothing: it has to be written as <code>2024-01-10</code></td><td class="result"><em>nothing</em></td></tr>
+</tbody>
+</table>
+<p>The last two are the usual surprises. If your documents only have dates, without a time, index them at midnight UTC and <code>added:2024-01-10</code> does what it says.</p>
+
+<h2 id="time-zones" data-index="time zones; UTC">Time zones</h2>
+<p>An instant has no zone. <code>TimeField</code> takes a <code>time.Time</code> in any of them and stores the instant. A date in a query is a day in UTC, though. If your users think in local days, compute the limits of the day in their zone and <a href="../searching/queries-in-code.html">build the query in code</a>, or index the local date as well.</p>
+
+<h2 id="hours" data-index="RFC 3339; timestamps">Hours and minutes</h2>
+<p><code>date.Tokenizer</code> only knows days. To write <code>at:&gt;="2024-05-01T16:00:00Z"</code>, give the reader a tokenizer that also reads times: <a href="../analysis/custom.html#timestamps">it is here</a>, in ten lines.</p>
+
+<h2 id="limits">Limits</h2>
+<p>Times are stored as nanoseconds since 1970, which covers from the year 1678 to 2262. Outside of it the value is meaningless. That includes the zero <code>time.Time</code>, which is in the year 1: if a document has no date, leave the field out.</p>
+<p>Nanoseconds also mean that every document has a different value, and <a href="numbers.html#many-values">ranges visit all the values inside</a>. Round to what you need before indexing:</p>
+<pre data-lang="go">size += fields.TimeField(field, tokens, "at", at.Truncate(time.Minute))</pre>
+<p>A year of minutes is half a million different values. A year of days is 365.</p>
+
+<h2 id="durations">Durations</h2>
+<p><code>DurationField</code> stores a <code>time.Duration</code>, and <code>duration.Tokenizer</code> reads it as Go writes it: <code>90s</code>, <code>1h30m</code>, <code>250ms</code>. <strong>It needs quotes</strong>, because without them a number followed by letters is two words:</p>
+<table class="queries">
+<thead><tr><th>Query</th><th>Finds</th><th>Results</th></tr></thead>
+<tbody>
+<tr><td><code>loan:"48h"</code></td><td>Exactly two days</td><td class="result">kitchen</td></tr>
+<tr><td><code>loan:&gt;="168h"</code></td><td>A week or more</td><td class="result">york clock harbor foxes letters</td></tr>
+<tr><td><code>loan:&lt;"1h"</code></td><td>Less than an hour</td><td class="result">atlas</td></tr>
+<tr><td><code>loan:"2h2760m"</code></td><td>Any way of writing two days</td><td class="result">kitchen</td></tr>
+<tr><td><code>loan:48h</code></td><td>Nothing: <code>loan:48</code> and <code>h</code></td><td class="result"><em>nothing</em></td></tr>
+</tbody>
+</table>
+</main>
+</body>
+</html>

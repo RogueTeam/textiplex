@@ -4,8 +4,8 @@ import (
 	"bytes"
 
 	"github.com/RoaringBitmap/roaring/v2"
-	"github.com/RogueTeam/textiplex/levenshtein"
-	"github.com/RogueTeam/textiplex/storage"
+	"github.com/RogueTeam/textiplex/v2/levenshtein"
+	"github.com/RogueTeam/textiplex/v2/storage"
 )
 
 type RangeCaptureMode int
@@ -29,6 +29,17 @@ type Keyword struct {
 	Value []byte
 }
 
+// Phrase is a query value of several terms, like "new york". Its terms are also
+// keywords of the clause and those decide what matches; the phrase only adds to
+// the score of the documents where its terms are together. See PhraseScore.
+type Phrase struct {
+	// Field to look for the phrase in. Zero looks in every field
+	FieldHash uint64
+	Boost     float32
+	// Terms in the order of the phrase
+	Terms [][]byte
+}
+
 type ClauseEntry[T Keyword | Range] struct {
 	FieldHash uint64
 	Value     T
@@ -38,8 +49,11 @@ type Clause struct {
 	Keywords      []*Keyword
 	FieldKeywords []*ClauseEntry[Keyword]
 	FieldRanges   []*ClauseEntry[Range]
+	Phrases       []*Phrase
 }
 
+// Count returns how many conditions the clause has. Phrases are not one: they
+// score, they do not match.
 func (c *Clause) Count() (count int) {
 	return len(c.Keywords) + len(c.FieldKeywords) + len(c.FieldRanges)
 }
@@ -72,6 +86,14 @@ func (c *Clause) FieldRange(field uint64, lo, hi []byte, mode RangeCaptureMode, 
 			High:        hi,
 			Boost:       boost,
 		},
+	})
+}
+
+func (c *Clause) Phrase(field uint64, terms [][]byte, boost float32) {
+	c.Phrases = append(c.Phrases, &Phrase{
+		FieldHash: field,
+		Boost:     boost,
+		Terms:     terms,
 	})
 }
 

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Updates and deletes - textiplex</title>
+<meta name="description" content="Files never change, so documents are not edited in place. Four ways to work with data that does change." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="updates; deletes; deleting documents">Updates and deletes</h1>
+<p class="lead">There is no update and no delete. A segment never changes once it is written, which is what makes it safe and fast to read. For data that changes, choose one of these.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Good for</th>
+<th>Changes are visible</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#swap">Rebuild and swap</a></td>
+<td>Almost everything. Catalogs, documentation, wikis</td>
+<td>When the new index is ready</td>
+</tr>
+<tr>
+<td><a href="#hide">Hide in your program</a></td>
+<td>Few changes, that have to be visible right away</td>
+<td>At once</td>
+</tr>
+<tr>
+<td><a href="#periods">One index per period</a></td>
+<td>Logs, messages, anything with a date that gets old</td>
+<td>When the period is written</td>
+</tr>
+<tr>
+<td><a href="#second">A small second index</a></td>
+<td>A large collection with some recent changes</td>
+<td>In seconds</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="swap" data-index="rebuilding an index; swapping indexes; zero downtime">Rebuild and swap</h2>
+<p>Write a complete new index in another directory, and open it when it is ready. It sounds wasteful and it is usually the best answer: indexing is fast, the code is the same as the first time, and the index cannot drift away from your database.</p>
+<pre data-example="swap">// Searches keep using the current index while the next one is written
+if err := writeIndex(next, "new price list", "new stock list"); err != nil {
+	fmt.Println(err)
+	return
+}
+
+// A Reset that fails leaves the reader closed: try the new index first
+var trial textiplex.Reader
+if err := trial.Reset(next); err != nil {
+	fmt.Println(err)
+	return
+}
+trial.Close()
+
+if err := reader.Reset(next); err != nil {
+	fmt.Println(err)
+	return
+}
+os.RemoveAll(current)</pre>
+<pre data-output="swap">list: old price list
+list: new price list new stock list</pre>
+<ul>
+<li>Searches go on during all of it. <code>Reset</code> waits for the ones that are reading, and the ones that arrive meanwhile wait for it. Opening an index takes milliseconds.</li>
+<li>A search whose results are being read at that moment stops early. Take the ids you need right away, and it will not matter.</li>
+<li>You need disk for two indexes.</li>
+<li>On Linux you can delete the directory of the old index even if some other process still has it open.</li>
+</ul>
+<details>
+<summary>Imports of the examples on this page</summary>
+<pre data-lang="go">import (
+	"fmt"
+	"os"
+	"github.com/RogueTeam/textiplex/v2"
+)</pre>
+</details>
+
+<h2 id="hide">Hide in your program</h2>
+<p>A search returns ids, and your program fetches the documents. A document that was deleted from the database is not there: skip it and take the next result. For an updated one, show the current data.</p>
+<p>It costs nothing and works at once. In exchange, the index still finds a document by its old words, and does not find it by the new ones, until the next rebuild. If you show how many results there are, that number includes the deleted ones.</p>
+<p>Take a few more ids than you need, or keep reading from the iterator until the page is full:</p>
+<pre data-lang="go">for id := range ids {
+	product, found := database.Get(id)
+	if !found {
+		continue
+	}
+	page = append(page, product)
+	if len(page) == pageSize {
+		break
+	}
+}</pre>
+
+<h2 id="periods" data-index="partitions; time-based indexes">One index per period</h2>
+<p>Keep a directory per day, week or month. Only the current one gets new documents, the others are never touched again, and deleting old data is deleting a directory.</p>
+<p>To search several periods, search each index and put the results together. If you sort by time, go through the periods in order and stop when you have enough. If you rank by relevance, keep in mind that a score is relative to its index: how rare a word is depends on the documents around it. With periods of a similar size the difference is small.</p>
+<p><a href="../recipes/logs.html">Logs and events</a> has an example.</p>
+
+<h2 id="second">A small second index</h2>
+<p>Keep the large index as it is, and a small one with the documents that changed since. Rebuild the small one as often as you need, since it takes seconds, and the large one from time to time.</p>
+<p>Search both. When the same id is in the two of them, the one from the small index wins, and the ids that your program knows as changed are dropped from the results of the large one.</p>
+</main>
+</body>
+</html>

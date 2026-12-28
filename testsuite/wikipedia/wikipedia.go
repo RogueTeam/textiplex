@@ -8,7 +8,7 @@ import (
 	"iter"
 	"os"
 
-	"github.com/RogueTeam/textiplex/pool"
+	"github.com/RogueTeam/textiplex/v2/pool"
 )
 
 const WikipediaFilenameVar = "WIKIPEDIA_FILENAME"

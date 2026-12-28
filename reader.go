@@ -9,11 +9,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/RogueTeam/textiplex/dorks"
-	"github.com/RogueTeam/textiplex/query"
-	"github.com/RogueTeam/textiplex/storage"
-	"github.com/RogueTeam/textiplex/tokenizer"
-	"github.com/RogueTeam/textiplex/watermark"
+	"github.com/RogueTeam/textiplex/v2/dorks"
+	"github.com/RogueTeam/textiplex/v2/query"
+	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/tokenizer"
+	"github.com/RogueTeam/textiplex/v2/watermark"
 )
 
 // Default reader to fullfill most of the search requirements

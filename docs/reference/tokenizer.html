@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Package tokenizer - textiplex</title>
+<meta name="description" content="Reference of the type of the tokenizers, the pieces to write one, and the packages with the ones that exist." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="tokenizer, package">Package tokenizer</h1>
+<p class="lead"><code>import "github.com/RogueTeam/textiplex/v2/tokenizer"</code>. The type that all of them share, and what is needed to <a href="../analysis/custom.html">write another one</a>.</p>
+
+<h2 id="type">The type</h2>
+<pre data-example="tokenizer.Tokenizer">type Tokenizer func(in []byte) (seq iter.Seq[*Token])</pre>
+<pre data-example="tokenizer.Token">type Token struct {
+	Value  []byte
+	IsStem bool
+	// Byte offset in the input of the word the token comes from. A tokenizer
+	// that yields its whole input as one token can leave it at zero.
+	Offset uint32
+}</pre>
+
+<h2 id="words">Cut words</h2>
+<pre data-example="tokenizer.TokenizeWithStemmer">func TokenizeWithStemmer(in []byte, stem Stemmer) iter.Seq[*Token]</pre>
+<p>Cuts the text into <a href="../analysis/tokenizers.html#rules">words</a>, calls <code>stem</code> for each one, and returns what it returns.</p>
+<pre data-example="tokenizer.Stemmer">// Stemmer normalizes one raw token. It returns the term and whether the term is
+// an owned allocation (true) or a sub slice of raw (false).
+type Stemmer func(raw []byte) (term []byte, owned bool)</pre>
+<pre data-example="tokenizer.FinishStemmer">// FinishStemmer returns a borrowed sub slice when the kept prefix needs no rewriting,
+// otherwise the folded allocation. fold lowers and, for Spanish, strips accents.
+func FinishStemmer(raw []byte, keep int, fold func([]byte) []byte) ([]byte, bool)</pre>
+<pre data-example="tokenizer.NeedsFold">// NeedsFold reports whether b contains an ASCII uppercase letter or any
+// multibyte rune, the only cases that force an allocation.
+func NeedsFold(b []byte) bool</pre>
+<pre data-example="tokenizer.HasSuffixFold">func HasSuffixFold(b []byte, suf string) bool</pre>
+<p>Whether a word ends in <code>suf</code>, which has to be in lower case, without looking at the case of the word.</p>
+
+<h2 id="stop-words">Stop words</h2>
+<pre data-example="tokenizer.Stopwords">type Stopwords map[uint64]struct{}</pre>
+<pre data-example="tokenizer.BuildStopWords">func BuildStopWords(words ...string) Stopwords</pre>
+<pre data-example="tokenizer.FilterStopword">func FilterStopword(sw Stopwords, in iter.Seq[*Token]) (out iter.Seq[*Token])</pre>
+<p>There is <a href="../analysis/custom.html#stop-words">an example</a>.</p>
+
+<h2 id="packages" data-index="tokenizers, list of">Packages</h2>
+
+<h3 id="en">tokenizer/en</h3>
+<pre data-example="en.Tokenizer">// Tokenizer lowers tokens and strips a small set of inflectional
+// suffixes. Deliberately light and lossy, tuned for recall. Use a Snowball
+// port if you need linguistic accuracy.
+func Tokenizer(in []byte) iter.Seq[*tokenizer.Token]</pre>
+<pre data-example="en.TokenizerWithoutStopwords">func TokenizerWithoutStopwords(in []byte) iter.Seq[*tokenizer.Token]</pre>
+<p><code>en.Stopwords</code> is its list. <code>en.Stemmer</code> is what it does to each word, and <code>en.Fold</code>, <code>en.Undouble</code> and <code>en.HasVowel</code> are the pieces of it. <a href="../analysis/english.html">English</a>.</p>
+
+<h3 id="es">tokenizer/es</h3>
+<pre data-example="es.Tokenizer">// Tokenizer lowers tokens, folds accents (keeping ñ) and strips common
+// plural and adverb suffixes. Light and lossy, not Snowball.
+func Tokenizer(in []byte) iter.Seq[*tokenizer.Token]</pre>
+<pre data-example="es.TokenizerWithoutStopwords">func TokenizerWithoutStopwords(in []byte) iter.Seq[*tokenizer.Token]</pre>
+<p><code>es.Stopwords</code>, <code>es.Stemmer</code> and <code>es.Fold</code> are the same for Spanish. <a href="../analysis/spanish.html">Spanish</a>.</p>
+
+<h3 id="keyword">tokenizer/keyword</h3>
+<pre data-example="keyword.Tokenizer">func Tokenizer(in []byte) (seq iter.Seq[*tokenizer.Token])</pre>
+<p>The complete value, as it is.</p>
+
+<h3 id="values">The ones for numbers and times</h3>
+<p>They read a value from a query and encode it like the field. If it cannot be read, they return nothing.</p>
+<table>
+<thead>
+<tr>
+<th>Package</th>
+<th>Reads</th>
+<th>For</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tokenizer/integer</code></td>
+<td><code>strconv.ParseInt</code>, in base 10</td>
+<td><code>fields.IntegerField</code></td>
+</tr>
+<tr>
+<td><code>tokenizer/unsigned</code></td>
+<td><code>strconv.ParseUint</code>, in base 10</td>
+<td><code>fields.UnsignedIntegerField</code></td>
+</tr>
+<tr>
+<td><code>tokenizer/floating</code></td>
+<td><code>strconv.ParseFloat</code></td>
+<td><code>fields.FloatField</code></td>
+</tr>
+<tr>
+<td><code>tokenizer/date</code></td>
+<td><code>time.Parse</code> with <code>date.DefaultDateLayout</code>, which is <code>2006-01-02</code>, in UTC</td>
+<td><code>fields.TimeField</code></td>
+</tr>
+<tr>
+<td><code>tokenizer/duration</code></td>
+<td><code>time.ParseDuration</code></td>
+<td><code>fields.DurationField</code></td>
+</tr>
+</tbody>
+</table>
+<p>Each package has one function, <code>Tokenizer</code>.</p>
+</main>
+</body>
+</html>

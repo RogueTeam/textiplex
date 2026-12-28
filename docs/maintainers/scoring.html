@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Inside scoring - textiplex</title>
+<meta name="description" content="The loop where searches spend their time, why there are four copies of it, how phrases are found, and what keeps the results repeatable." />
+<link rel="stylesheet" href="../assets/docs.css" />
+<script src="../assets/nav.js"></script>
+<script src="../assets/docs.js" defer="defer"></script>
+</head>
+<body>
+<header class="top"><a class="home" href="../index.html">textiplex</a></header>
+<main>
+<h1 data-index="BM25, inside; scoring, inside">Inside scoring</h1>
+<p class="lead">Ranking is a multiplication and a division for each term of each document. There are millions of them, so this is the code where every instruction counts, and the only place where repeating it is worth more than reading it easily.</p>
+
+<h2 id="scoring" data-index="Scoring, inside">The scores</h2>
+<p><code>ctx.Scoring.Scores</code> has an entry for each document that matched, sorted by document. It is made once, from the bitmap. After that, scoring is adding to it.</p>
+<p><code>Add(guess, document, points)</code> looks for the document from <code>guess</code> on, and returns where it was. Since documents always come in order, the next search starts there. Whoever calls it only has to keep the number:</p>
+<pre data-lang="go">var guess int
+for _, document := range documents { // in order
+	guess = ctx.Scoring.Add(guess, document, points)
+}</pre>
+<p>It is a binary search, and not a map, because the scores are together in memory.</p>
+
+<h2 id="loop" data-index="ScalarAccumulateBM25; loop unrolling">The loop</h2>
+<p><code>ScalarAccumulateBM25</code> adds the points of a clause. For each of its terms:</p>
+<ol>
+<li>It computes everything that does not depend on the document: the rarity, the weight, and the constant part of the denominator.</li>
+<li><strong>If the weight is zero, it goes to the next one.</strong> This is what makes a <a href="../searching/ranges.html#filters">filter with <code>;0</code></a> almost free.</li>
+<li>It intersects the documents of the term with the ones of the query, and for each of them it needs two numbers: how many times it has the term, and its length.</li>
+</ol>
+<p>There are four copies of the rest, by how those two numbers are found:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Every document has a length</th>
+<th>Some do not</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Every document has the term</strong></td>
+<td>Both, by their number</td>
+<td>The length, with a search</td>
+</tr>
+<tr>
+<td><strong>Some do not</strong></td>
+<td>The frequency, with a search</td>
+<td>Both, with a search</td>
+</tr>
+</tbody>
+</table>
+<p>When a table has an entry for each document, its place is the number of the document, and there is nothing to look for. It happens a lot: most documents have a title. The other cases search from the last place found. The top right one does not happen with a good file, since a document with a term always has a length.</p>
+<p>Each copy goes through the documents by eight. The names of the variables, <code>tf1</code> to <code>tf8</code>, are the same operation repeated. The processor does several at once if they do not depend on each other, and that is what this gives it. In the searches of a group, the last one goes first, and it limits the space of the other seven.</p>
+<p><strong>Before changing it, <a href="measuring.html">measure</a>.</strong> After changing it, change the four, and the version with AVX2.</p>
+
+<h3 id="damaged" data-index="recover">Damaged files</h3>
+<p>The loop believes that the documents of a posting list are in the other two tables, and in order. In a damaged file they may not be, and then it reads past the end of one of them. Checking it for each document would cost more than ranking, so <code>BM25Score</code> has a <code>recover</code>: <strong>where something does not fit, the ranking ends</strong>. Every document is still found, and some have fewer points.</p>
+<p>It only does so for an index that comes from a file. With one that is in memory it panics, because then it is a bug of ours.</p>
+
+<h3 id="avx2" data-index="AVX2, inside; archsimd">AVX2</h3>
+<p><code>bm25_acc_avx2_simd.go</code> does the same with the vectors of the <code>simd</code> experiment of Go. It is only compiled with the tag, and only used if it is asked for. <code>searcher_bm25_simd.go</code> and <code>searcher_bm25_fallback.go</code> are the two versions of <code>BM25Score</code>, one for each case. <strong>They have to be the same except for that choice.</strong></p>
+<p>It is not the default because it does not always win. Gathering the numbers of eight documents in a vector can cost more than what the vector saves. It also divides by multiplying by an approximate reciprocal, so its scores differ from the normal ones in up to 0.1%. <a href="../operating/performance.html#simd">Performance</a> has the last measurement.</p>
+
+<h2 id="determinism" data-index="determinism, inside; floating point">Repeatable results</h2>
+<p>Adding floats in another order gives another result. So everything is added in a fixed order: for each query, Musts, Shoulds, and then phrases; in each clause, its conditions in the order in which they were written; in a word without a field, the fields by their hash.</p>
+<p>Results are sorted by score and then by document, so there is a single correct order. Pages depend on it: if two documents with the same score could change places between two searches, one would be repeated in the second page and the other would never appear.</p>
+
+<h2 id="phrases" data-index="PhraseScore, inside; proximity, inside">Phrases</h2>
+<figure>
+<div class="scroll">
+<svg class="wide" viewBox="0 0 760 214" role="img" aria-label="Finding new york in a text: each position minus the place of its word in the phrase, and how far apart the two numbers are">
+<text class="soft small" x="20" y="24">the text</text>
+<rect class="fill" x="20" y="34" width="84" height="32" />
+<text x="62" y="55" text-anchor="middle">new</text>
+<text class="soft small" x="62" y="84" text-anchor="middle">0</text>
+<rect class="box" x="110" y="34" width="84" height="32" />
+<text x="152" y="55" text-anchor="middle">ideas</text>
+<text class="soft small" x="152" y="84" text-anchor="middle">1</text>
+<rect class="box" x="200" y="34" width="84" height="32" />
+<text x="242" y="55" text-anchor="middle">from</text>
+<text class="soft small" x="242" y="84" text-anchor="middle">2</text>
+<rect class="box" x="290" y="34" width="84" height="32" />
+<text x="332" y="55" text-anchor="middle">old</text>
+<text class="soft small" x="332" y="84" text-anchor="middle">3</text>
+<rect class="fill" x="380" y="34" width="84" height="32" />
+<text x="422" y="55" text-anchor="middle">york</text>
+<text class="soft small" x="422" y="84" text-anchor="middle">4</text>
+<rect class="box" x="470" y="34" width="84" height="32" />
+<text x="512" y="55" text-anchor="middle">to</text>
+<text class="soft small" x="512" y="84" text-anchor="middle">5</text>
+<rect class="fill" x="560" y="34" width="84" height="32" />
+<text x="602" y="55" text-anchor="middle">new</text>
+<text class="soft small" x="602" y="84" text-anchor="middle">6</text>
+<rect class="fill" x="650" y="34" width="84" height="32" />
+<text x="692" y="55" text-anchor="middle">york</text>
+<text class="soft small" x="692" y="84" text-anchor="middle">7</text>
+<text class="strong" x="20" y="122">new, place 0</text>
+<text x="170" y="122">0 and 6</text>
+<text class="soft" x="300" y="122">minus its place</text>
+<text x="440" y="122">0 and 6</text>
+<text class="strong" x="20" y="150">york, place 1</text>
+<text x="170" y="150">4 and 7</text>
+<text class="soft" x="300" y="150">minus its place</text>
+<text x="440" y="150">3 and 6</text>
+<text x="560" y="122">0 and 3: gap 3</text>
+<text class="strong" x="560" y="150">6 and 6: exact</text>
+<text class="soft" x="20" y="196">The lowest one advances until a list ends. Every time the numbers are equal, the phrase is there.</text>
+</svg>
+</div>
+<figcaption>How <code>PhraseScore</code> finds a phrase of any length in one walk over the positions of its words.</figcaption>
+</figure>
+<p><code>PhraseScore</code> runs after everything else, for each phrase and each field. First it finds the documents that have all the words: the intersection of their bitmaps with the ones of the query. In each of them it goes through the positions of the words at the same time.</p>
+<p>The idea is to subtract from each position the place of its word in the phrase. Where the phrase is complete, all the numbers are the same. Where it is not, the difference between the largest and the smallest one is the <em>gap</em>. So finding the phrase and measuring how close its words are is the same walk:</p>
+<ol>
+<li>Take the first position of each word.</li>
+<li>If they are all equal, that is one more exact phrase.</li>
+<li>Write down the gap, if it is the smallest so far.</li>
+<li>Advance the word that is most behind. If it has no more positions, the document is done.</li>
+</ol>
+<p>It cannot miss anything. The word most behind can only do better by advancing. The largest of the numbers never goes down, which also allows skipping the positions that are too far behind it to improve the gap.</p>
+<p>The result is used as a frequency in the same formula of BM25. A phrase that is there twice has a frequency of 2, and words with a gap of 1, a frequency of 0.5.</p>
+<p>It looks at the first 32 words, so its lists are arrays and there is nothing to allocate for each document.</p>
+
+<h2 id="field" data-index="FieldScore, inside">Sort by a field</h2>
+<p><code>FieldScore</code> does not read any value for any document. It goes through the terms of the field in order, which is the order of the values, and each term gives its documents. The ones that match and have not appeared yet take the next place. When there are none left, it stops.</p>
+<p>The order is saved as a score, from the number of matches down. The result is marked as <code>Ranked</code>, so that nobody sorts it again. With more than 16 million documents two consecutive scores could be the same <code>float32</code>, and sorting them would mix them up.</p>
+<p>Documents without a value are added at the end, with a zero.</p>
+
+<h2 id="changing">If you change this</h2>
+<ul>
+<li><code>TestBM25MatchesFormula</code> compares every copy of the loop with the formula written in the simplest way. Run it with AVX2 as well: <code>FORCE_SIMD=1 GOEXPERIMENT=simd go test -tags simd ./query</code>.</li>
+<li><code>query/searcher_phrase_test.go</code> compares the phrases with trying every combination of positions.</li>
+<li>Look at the results of <a href="../searching/sample-library.html">the sample library</a>: <code>go test ./docs</code> fails if any query of this documentation changes its results. It is the easiest way to see what you moved.</li>
+</ul>
+</main>
+</body>
+</html>

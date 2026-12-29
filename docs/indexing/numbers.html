@@ -89,7 +89,7 @@ degrees:&lt;"-5": Oslo
 <p>In a float field, <code>-0</code> and <code>0</code> are two different values, as are <code>NaN</code> and everything else.</p>
 
 <h2 id="many-values" data-index="cardinality">Many different values</h2>
-<p>Every different value is a term of the field. A term takes 160 bytes in the index, plus the list of its documents, and a range has to visit every term inside of it. A field with a few thousand different values is fast. One with millions, like a price in cents or a size in bytes, makes wide ranges slow.</p>
+<p>Every different value is a term of the field. A term takes some 60 bytes in the index, plus the list of its documents, and a range has to visit every term inside of it. A field with a few thousand different values is fast. One with millions, like a price in cents or a size in bytes, makes wide ranges slow.</p>
 <p>If you do not need all the precision, take it out before indexing: a price without its cents, a size in kilobytes. You can also index the value twice, exact to sort and rounded to filter.</p>
 <p>A range also gives points to the documents, more to the ones with a rare value. If you want it only as a filter, write it with a weight of zero, <code>+year:&gt;=1970;0</code>. It also saves the work of scoring it. See <a href="../searching/ranges.html#filters">ranges and filters</a>.</p>
 </main>

@@ -45,7 +45,7 @@ func openReaderWith(t *testing.T, configure func(*textiplex.Reader), def tokeniz
 	t.Helper()
 	assertions := assert.New(t)
 
-	w := textiplex.Writer{TemporaryDirectory: t.TempDir(), Directory: t.TempDir()}
+	w := textiplex.Writer{Directory: t.TempDir()}
 	tokenPool := pool.New[storage.TokenDefinition](64)
 	fieldPool := pool.New[storage.FieldDefinition](64)
 	fieldTokenizers := map[uint64]tokenizer.Tokenizer{}
@@ -428,7 +428,7 @@ func TestReaderPhrases(t *testing.T) {
 func TestReaderMergesSegmentsWithAndWithoutPositions(t *testing.T) {
 	assertions := assert.New(t)
 
-	w := textiplex.Writer{TemporaryDirectory: t.TempDir(), Directory: t.TempDir(), VerifySegments: true}
+	w := textiplex.Writer{Directory: t.TempDir(), VerifySegments: true}
 	tokenPool, fieldPool := pool.New[storage.TokenDefinition](64), pool.New[storage.FieldDefinition](64)
 	for segment := range 5 {
 		batch := fields.NewBatch(2)

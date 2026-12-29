@@ -25,8 +25,8 @@
 </thead>
 <tbody>
 <tr>
-<td><code>Directory</code>, <code>TemporaryDirectory</code></td>
-<td>They are required</td>
+<td><code>Directory</code></td>
+<td>It is required</td>
 </tr>
 <tr>
 <td><code>MaxWorkers</code></td>
@@ -164,11 +164,6 @@
 </thead>
 <tbody>
 <tr>
-<td><code>storage.MaxRawValueSize</code></td>
-<td>128</td>
-<td>Bytes of a term</td>
-</tr>
-<tr>
 <td><code>storage.MaxDocuments</code></td>
 <td>4,294,967,295</td>
 <td>Documents in a file</td>
@@ -200,7 +195,7 @@
 </tr>
 </tbody>
 </table>
-<p>The first and the last are part of the file format. Changing them means <a href="../extending/new-format.html">a new version</a> of it.</p>
+<p><code>FrequenciesPerBlock</code> is part of the file format. Changing it means <a href="../extending/new-format.html">a new version</a> of it.</p>
 </main>
 </body>
 </html>

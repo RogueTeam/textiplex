@@ -78,32 +78,37 @@
 <path class="tip" d="M717 136L710.6 142.3L708.2 134.7Z" />
 </svg>
 </div>
-<figcaption>Each region of the new segment has what was in the same region of A, and then of B. The documents of B go after the ones of A, so every reference to them grows by the number of documents of A.</figcaption>
+<figcaption>Each region of the new segment has what was in the same region of A, and then of B. The documents of B go after the ones of A, so every reference to them grows by the number of documents of A. The strings, which are not here, are the only region that mixes both: the values of the two go in order.</figcaption>
 </figure>
 <p>The documents of A keep their numbers. The ones of B go after them, so all their numbers grow by the number of documents of A, <code>DocumentOffset</code>. That is the only thing that changes in what comes from B.</p>
-<p><code>Merger.Merge</code> writes the regions in order:</p>
+<p><code>Merger.Merge</code> goes through the terms three times:</p>
 <ol>
-<li><strong>Ids.</strong> The table of A, and the one of B.</li>
-<li><strong>Token frequencies</strong>, in <code>preparationPass</code>. Fields that only A has, then the ones that only B has, and then the ones in both, called <em>collisions</em>. In these it walks the two tables of terms, as they are sorted, and for a term that is in both it writes the frequencies of A and then the ones of B. The result is already in order.</li>
-<li><strong>Fields.</strong> The same walk again, now writing headers, lengths and terms with their new places.</li>
-<li><strong>Posting lists.</strong> The ones that only A has are copied. The ones of B are moved, and the ones in both are joined.</li>
-<li><strong>Header and footer</strong>, once everything is known.</li>
+<li><strong>To count them.</strong> How many terms each field ends up with is the only thing that A and B do not say. With it, the place of every table in the file is known before writing anything.</li>
+<li><strong>Field by field, to write what each term has</strong>: its frequencies, its positions and its posting list. As the two tables of terms are sorted, it walks them at the same time. For a term that is in both it writes what A has and then what B has, so the documents are already in order. A posting list that only A has is copied, one of B is moved, and the ones in both are joined.</li>
+<li><strong>By value, to write the strings and the terms.</strong></li>
 </ol>
-<p>The walk is done twice because frequencies go before terms in the file. The first time, it also counts the posting lists.</p>
+<p>The ids are copied, and the header and the footer go at the end, once everything is known.</p>
+<p><code>fieldTokens</code> is the walk over two tables, and it is the same in the three of them.</p>
 
-<h3 id="pending" data-index="PendingPostingList">Pending posting lists</h3>
-<p>Step 3 decides which lists make each new one, and step 4 writes them. In between there is a pair of numbers for each term, 16 bytes. With a hundred million terms that is 1.6 GB, too much for the heap. So they are in a <strong>mapped scratch file</strong>, in <code>TemporaryDirectory</code>. The system writes it to disk if it needs the memory. Its name is deleted as soon as it is open, so a crash cannot leave it behind.</p>
+<h3 id="places" data-index="io.OffsetWriter">Every table at its place</h3>
+<p>In the second walk seven tables grow at the same time. Each one has a buffer of its own that writes from its own place in the file, over the same descriptor. So one walk is enough, and nothing has to be kept for later.</p>
+
+<h3 id="strings" data-index="strings, merging">Strings</h3>
+<p><a href="storage.html#strings">The strings</a> have the values of all the fields together and in order, so they cannot be written field by field. The third walk goes through all the fields at once and always takes the smallest value that is left. A heap says which field has it, <code>tokensHeap</code>: with a hundred fields, it takes a few comparisons and not a hundred.</p>
+<p>A value that several fields have comes out once for each, one after the other. It is written the first time, and all of them point to it.</p>
+<p>A term has to say where its value is, and here is where that is known. So the terms are written in this walk too, each one in the table of its field. The rest of what a term says are numbers that can be counted.</p>
 
 <h3 id="positions" data-index="positions, merging">Positions</h3>
 <p>They are copied as they are: the position of a word in its text does not depend on the number of its document. Only the blocks are new, because each token frequency ends up in another place.</p>
-<p>They are written during step 2, at the same time as the frequencies and in the same order. Since the size of every table is known from the start, each one has its own writer at its own place in the file, over the same descriptor. That way it takes one walk instead of three.</p>
+<p>They are written in the second walk, right after the frequencies of each term and in the same order.</p>
 <p>If only one of the segments has positions, the documents of the other leave their bits unset.</p>
 
 <h2 id="memory">Memory</h2>
-<p>One buffer of 4 MB, three of 1 MB if there are positions, a bitmap at a time, and up to 5 million headers of posting lists, 80 MB. It does not depend on the size of the segments. <strong>There is nothing on the heap for each term or for each document</strong>, and it has to stay that way.</p>
+<p>A buffer of 1 MB for each table that is being written, another one that the fields share for their terms, and a bitmap at a time: about 10 MB. It does not depend on the size of the segments. <strong>There is nothing for each term or for each document</strong>, neither on the heap nor in a temporary file, and it has to stay that way.</p>
+<p>If something new seems to need it, count first. A walk over two sorted tables costs little, and what is known from the start does not have to be remembered.</p>
 
 <h2 id="damage">Damage</h2>
-<p>A merge checks what it copies: numbers of documents, lengths and bitmaps. If something is wrong it returns an error, and the two segments stay. It is better to stop than to write a good checksum over bad data and delete the original.</p>
+<p>A merge checks what it copies: values of the terms and their order, numbers of documents, lengths and bitmaps. If something is wrong it returns an error, and the two segments stay. It is better to stop than to write a good checksum over bad data and delete the original.</p>
 
 <h2 id="durability" data-index="durability, inside; fsync; rename">Durability</h2>
 <p><code>atomicFile</code>, in <code>storage/atomic.go</code>, writes every segment. The order is what matters:</p>

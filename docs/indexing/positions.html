@@ -19,7 +19,7 @@
 <p>Change one name. The arguments are the same:</p>
 <pre data-lang="go">size += fields.TextFieldWithPositions(body, tokens, "body", text, en.Tokenizer)</pre>
 <p>Nothing else changes, neither the writer, the reader nor the queries. <a href="../searching/phrases.html">Phrases and proximity</a> explains what queries do with them.</p>
-<p>They are not on by default because they make the index <a href="#cost">up to 3 times as large</a>. If nobody will search phrases in a field, or highlight it, use <code>TextField</code>.</p>
+<p>They are not on by default because they make the index <a href="#cost">two or three times as large</a>. If nobody will search phrases in a field, or highlight it, use <code>TextField</code>.</p>
 
 <h2 id="stored">What is stored</h2>
 <figure>
@@ -151,32 +151,32 @@ for i, frequency := range index.FrequenciesOf(token) {
 <tbody>
 <tr>
 <td>20,000 generated texts of 300 words</td>
-<td>46.5 MB</td>
-<td>93.3 MB</td>
-<td>2.0 times</td>
+<td>42.9 MB</td>
+<td>91.9 MB</td>
+<td>2.1 times</td>
 </tr>
 <tr>
 <td>14,826 pages of technical documentation, no stop words</td>
-<td>33.3 MB</td>
-<td>82.4 MB</td>
-<td>2.5 times</td>
+<td>25.3 MB</td>
+<td>74.4 MB</td>
+<td>2.9 times</td>
 </tr>
 <tr>
 <td>The same pages, with stop words</td>
-<td>38.0 MB</td>
-<td>107.7 MB</td>
-<td>2.8 times</td>
+<td>29.9 MB</td>
+<td>99.6 MB</td>
+<td>3.3 times</td>
 </tr>
 <tr>
 <td>100,000 articles of Wikipedia, no stop words</td>
-<td>243.7 MB</td>
-<td>390.8 MB</td>
-<td>1.6 times</td>
+<td>158.3 MB</td>
+<td>305.5 MB</td>
+<td>1.9 times</td>
 </tr>
 </tbody>
 </table>
 <p>On a compressed filesystem the difference is larger in proportion, because positions compress worse than the rest: zstd halves them.</p>
-<p>Indexing the texts of the first row takes 11% more time and 28% more memory, and the ones of the last row 16% and 33%. In searches, only quoted values pay for them: from 20% more time to 4 times as long, when the words are in every document. The pages with positions stay on disk until a phrase needs them. The <a href="https://github.com/RogueTeam/textiplex#positions">README</a> has each measurement.</p>
+<p>Indexing 100,000 articles of Wikipedia takes 17% more time and 24% more memory. In searches, only quoted values pay for them: from 20% more time to 4 times as long, when the words are in every document. The pages with positions stay on disk until a phrase needs them. The <a href="https://github.com/RogueTeam/textiplex#positions">README</a> has each measurement.</p>
 </main>
 </body>
 </html>

@@ -4,21 +4,14 @@ import (
 	"testing"
 
 	"github.com/RogueTeam/textiplex/v2/storage"
+	"github.com/RogueTeam/textiplex/v2/testsuite"
 	"github.com/stretchr/testify/assert"
 )
-
-func tokensOf(values ...string) storage.Tokens {
-	tokens := make(storage.Tokens, 0, len(values))
-	for _, v := range values {
-		tokens = append(tokens, storage.Token{Value: storage.RawValueFrom(v)})
-	}
-	return tokens
-}
 
 func iterValues(tokens storage.Tokens, lo, hi []byte) []string {
 	out := []string{}
 	for token := range tokens.IterBytes(lo, hi) {
-		out = append(out, string(token.Value.Bytes()))
+		out = append(out, string(token.Value(tokens.Strings)))
 	}
 	return out
 }
@@ -26,7 +19,7 @@ func iterValues(tokens storage.Tokens, lo, hi []byte) []string {
 // IterBytes yields every token in [lo, hi], a nil bound being open. A hi above
 // every token used to yield nothing at all.
 func TestTokensIterBytes(t *testing.T) {
-	tokens := tokensOf("b", "d", "f")
+	tokens := testsuite.MakeTokens("b", "d", "f")
 
 	type Test struct {
 		name   string
@@ -61,7 +54,7 @@ func TestTokensIterBytesEmpty(t *testing.T) {
 	assertions := assert.New(t)
 
 	assertions.NotPanics(func() {
-		assertions.Empty(iterValues(nil, nil, nil))
+		assertions.Empty(iterValues(storage.Tokens{}, nil, nil))
 		assertions.Empty(iterValues(storage.Tokens{}, []byte("a"), []byte("z")))
 	})
 	var nilTokens *storage.Tokens
@@ -75,10 +68,10 @@ func TestTokensIterBytesEmpty(t *testing.T) {
 func TestTokensIterBytesBreak(t *testing.T) {
 	assertions := assert.New(t)
 
-	tokens := tokensOf("b", "d", "f")
+	tokens := testsuite.MakeTokens("b", "d", "f")
 	var got []string
 	for token := range tokens.IterBytes(nil, []byte("z")) {
-		got = append(got, string(token.Value.Bytes()))
+		got = append(got, string(token.Value(tokens.Strings)))
 		if len(got) == 2 {
 			break
 		}

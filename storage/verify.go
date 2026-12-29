@@ -87,21 +87,22 @@ func (s *Storage) Verify() (err error) {
 			previous = entry.Index
 		}
 
-		for i := range field.Tokens {
-			token := &field.Tokens[i]
-			if token.Value.Truncated() {
-				return corruptf("field %#x: token %d claims %d bytes", fieldHash, i, token.Value.Size)
+		var valuesEnd uint64
+		var previousValue []byte
+		for i := range field.Tokens.Entries {
+			token := &field.Tokens.Entries[i]
+			value, err := valueOf(token, s.Strings)
+			if err != nil {
+				return fmt.Errorf("field %#x: %w", fieldHash, err)
 			}
-			if i > 0 {
-				switch bytes.Compare(field.Tokens[i-1].Value.Bytes(), token.Value.Bytes()) {
-				case 0:
-					// Also produced by indexes built before values over
-					// MaxRawValueSize were rejected: they were cut to 128 bytes.
-					return corruptf("field %#x: token %q appears twice (an index built with tokens over %d bytes?)", fieldHash, token.Value.Bytes(), MaxRawValueSize)
-				case 1:
-					return corruptf("field %#x: tokens not sorted at %d (%q)", fieldHash, i, token.Value.Bytes())
-				}
+			if token.ValueOffset < valuesEnd {
+				return corruptf("field %#x: token %q is in the strings before the one before it", fieldHash, value)
 			}
+			valuesEnd = token.ValueOffset + uint64(token.ValueSize)
+			if i > 0 && bytes.Compare(previousValue, value) >= 0 {
+				return corruptf("field %#x: tokens not strictly sorted at %d (%q)", fieldHash, i, value)
+			}
+			previousValue = value
 
 			freqs, err := s.frequenciesOf(token)
 			if err != nil {
@@ -109,27 +110,27 @@ func (s *Storage) Verify() (err error) {
 			}
 			for j := range freqs {
 				if uint64(freqs[j].DocumentIndex) >= documents {
-					return corruptf("field %#x: token %q references document %d of %d", fieldHash, token.Value.Bytes(), freqs[j].DocumentIndex, documents)
+					return corruptf("field %#x: token %q references document %d of %d", fieldHash, value, freqs[j].DocumentIndex, documents)
 				}
 				if j > 0 && freqs[j].DocumentIndex <= freqs[j-1].DocumentIndex {
-					return corruptf("field %#x: token %q frequencies not strictly ascending", fieldHash, token.Value.Bytes())
+					return corruptf("field %#x: token %q frequencies not strictly ascending", fieldHash, value)
 				}
 			}
 
 			if err = s.PostingLists.Bitmap(int64(token.PostingListIndex), &bitmap); err != nil {
-				return fmt.Errorf("field %#x: token %q: %w", fieldHash, token.Value.Bytes(), err)
+				return fmt.Errorf("field %#x: token %q: %w", fieldHash, value, err)
 			}
 			if !bitmap.IsEmpty() && uint64(bitmap.Maximum()) >= documents {
-				return corruptf("field %#x: token %q posting list references document %d of %d", fieldHash, token.Value.Bytes(), bitmap.Maximum(), documents)
+				return corruptf("field %#x: token %q posting list references document %d of %d", fieldHash, value, bitmap.Maximum(), documents)
 			}
 			if bitmap.GetCardinality() != uint64(len(freqs)) {
-				return corruptf("field %#x: token %q posting list has %d documents, frequencies have %d", fieldHash, token.Value.Bytes(), bitmap.GetCardinality(), len(freqs))
+				return corruptf("field %#x: token %q posting list has %d documents, frequencies have %d", fieldHash, value, bitmap.GetCardinality(), len(freqs))
 			}
 			// Posting list and frequencies must name the same documents.
 			it := bitmap.Iterator()
 			for j := 0; it.HasNext(); j++ {
 				if doc := it.Next(); doc != freqs[j].DocumentIndex {
-					return corruptf("field %#x: token %q posting list and frequencies disagree at document %d", fieldHash, token.Value.Bytes(), doc)
+					return corruptf("field %#x: token %q posting list and frequencies disagree at document %d", fieldHash, value, doc)
 				}
 			}
 		}

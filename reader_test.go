@@ -22,8 +22,7 @@ func TestReader(t *testing.T) {
 	assertions := assert.New(t)
 
 	w := textiplex.Writer{
-		TemporaryDirectory: testsuite.TempDirectory(t, "tmp-*"),
-		Directory:          testsuite.TempDirectory(t, "segments-*"),
+		Directory: testsuite.TempDirectory(t, "segments-*"),
 	}
 
 	type Gender int8
@@ -188,8 +187,7 @@ func TestReaderUnsignedIntegerField(t *testing.T) {
 	assertions := assert.New(t)
 
 	w := textiplex.Writer{
-		TemporaryDirectory: testsuite.TempDirectory(t, "tmp-*"),
-		Directory:          testsuite.TempDirectory(t, "segments-*"),
+		Directory: testsuite.TempDirectory(t, "segments-*"),
 	}
 
 	type File struct {

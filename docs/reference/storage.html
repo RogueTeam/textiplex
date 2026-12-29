@@ -75,6 +75,9 @@ type FieldPositions struct {
 	Fields FieldsTable
 	// Id of every document, by its index
 	DocumentsIds []uuid.UUID
+	// Values of the tokens of all the fields, one right after the other: sorted, and
+	// each one only once. Token.Value takes the one of a token
+	Strings []byte
 	// Posting lists used once the caller knows which fields-tokens to query
 	PostingLists PostingLists
 	// Token frequencies
@@ -134,8 +137,7 @@ func (s *Storage) Close() (err error)</pre>
 // index.
 //
 // It returns ErrTooManyDocuments past the uint32 document limit. If building
-// fails the storage is left unchanged. A token longer than MaxRawValueSize is cut
-// to its first MaxRawValueSize bytes, which are the only thing that finds it.
+// fails the storage is left unchanged.
 //
 // If the storage was loaded from a file it is closed only once the new
 // storage is built, so docs may safely point into the old mapping (for
@@ -213,34 +215,32 @@ func (t *FieldsTable) SortedFields() []uint64</pre>
 	// Keys are indexes of the documents
 	DocumentLengths DocumentsLengths
 }</pre>
-<pre data-example="storage.Token">type Token struct {
+<pre data-example="storage.Token">// Token is a value that some documents have in a field. The value itself is in
+// Storage.Strings, where two fields that have the same one share it.
+type Token struct {
+	// Where its value starts in Storage.Strings, and how many bytes it has. See Value
+	ValueOffset uint64
+	ValueSize   uint32
 	// Document frequency of the token in all documents
-	FrequencyCount uint64
+	FrequencyCount uint32
 	// Posting list of the documents for this token
 	PostingListIndex uint64
 	// Token frequencies per document
 	FrequenciesIndex uint64
-	// Actual content of the token
-	Value RawValue
 }</pre>
-<p>A term of a field. <code>FrequencyCount</code> is how many documents have it.</p>
-<pre data-example="storage.RawValue">type RawValue struct {
-	Size uint64
-	Data [MaxRawValueSize]byte
+<p>A term of a field. <code>FrequencyCount</code> is how many documents have it. Its value is <code>token.Value(index.Strings)</code>.</p>
+<pre data-example="storage.Token.Value">// Value returns the value of the token. strings are the ones of its storage. The
+// value is a part of them: do not modify it, nor use it after the storage is closed.
+// It is empty if it lies outside of the strings (a damaged file).
+func (t *Token) Value(strings []byte) (value []byte)</pre>
+<pre data-example="storage.MaxTokenSize">// Largest value of a token: its size is a uint32. BuildFrom cuts the longer ones.
+const MaxTokenSize = 1&lt;&lt;32 - 1</pre>
+<pre data-example="storage.Tokens">// Tokens are the tokens of one field, sorted by their values.
+type Tokens struct {
+	// The ones of the storage, where the values of the tokens are
+	Strings []byte
+	Entries []Token
 }</pre>
-<pre data-example="storage.RawValueFrom">// RawValueFrom copies b into a RawValue. Only the first MaxRawValueSize bytes
-// fit; Size keeps the original length so a longer value can be detected with
-// Truncated.
-func RawValueFrom[T ~string | ~[]byte](b T) (v RawValue)</pre>
-<pre data-example="storage.RawValue.Bytes">func (v *RawValue) Bytes() (b []byte)</pre>
-<pre data-example="storage.RawValue.Truncated">// Truncated reports whether the value was longer than MaxRawValueSize and so
-// lost bytes when it was stored.
-func (v *RawValue) Truncated() bool</pre>
-<pre data-example="storage.RawValue.UnsafeString">func (v *RawValue) UnsafeString() (s string)</pre>
-<p>The same bytes as a string, without copying them.</p>
-<pre data-example="storage.RawValue.Hash">func (v *RawValue) Hash() (hash uint64)</pre>
-<pre data-example="storage.MaxRawValueSize">const MaxRawValueSize = 128</pre>
-<pre data-example="storage.Tokens">type Tokens []Token</pre>
 <p>The terms of a field, sorted by their bytes.</p>
 <pre data-example="storage.Tokens.GetString">func (s *Tokens) GetString(ss string) (token *Token, found bool)</pre>
 <pre data-example="storage.Tokens.GetBytes">func (s *Tokens) GetBytes(b []byte) (token *Token, found bool)</pre>
@@ -254,7 +254,6 @@ func (s *Tokens) IterBytes(lo, hi []byte) (seq iter.Seq[*Token])</pre>
 <pre data-example="storage.Tokens.BinarySearchString">func (s *Tokens) BinarySearchString(ss string) (i int, found bool)</pre>
 <pre data-example="storage.Tokens.BinarySearchBytes">func (s *Tokens) BinarySearchBytes(b []byte) (i int, found bool)</pre>
 <p>The place of a term, or where it would be.</p>
-<pre data-example="storage.CompareTokens">func CompareTokens(a, b Token) (cmp int)</pre>
 <pre data-example="storage.TokenFrequencies">type TokenFrequencies []TokenFrequencyEntry</pre>
 <p>The documents of a term, with how many times each one has it, by their place in the index.</p>
 <pre data-example="storage.TokenFrequencies.BinarySearch">func (s TokenFrequencies) BinarySearch(docIdx uint32) (i int, found bool)</pre>
@@ -320,8 +319,7 @@ func (l *PostingList) UnsafeBitmap(dst *roaring.Bitmap) (err error)</pre>
 <p><code>Writer.Merge</code> uses it for each pair of segments. By itself, it merges two storages into a file.</p>
 <pre data-example="storage.Merger">// Handles merges between storages
 type Merger struct {
-	// Directory for scratch files used during a merge. The output itself is
-	// always written next to its final name.
+	// Deprecated: a merge does not need temporary files. It is ignored.
 	TempDir string
 	// Never replace an existing file at the output name: Merge fails with an
 	// error matching os.ErrExist instead.
@@ -334,58 +332,49 @@ type Merger struct {
 // If only one of them has positions its documents keep them, and the documents
 // of the other one simply have none.
 //
+// The memory it takes does not depend on the size of the storages: the tokens are
+// counted before anything is written, so every table has its place in the file from
+// the beginning, and nothing has to be remembered about each token or document.
+//
 // The output is written under a temporary name next to name and only renamed
 // into place once it is complete and synced, so name never holds a partial
 // file and a failure leaves any existing file at name untouched. Damaged
 // inputs make Merge return an error wrapping ErrCorrupt rather than panic or
 // silently drop postings.
 func (m *Merger) Merge(name string, a, b *Storage) (err error)</pre>
-<pre data-example="storage.Merger.CreateTemp">func (m *Merger) CreateTemp(pattern string) (file *os.File, err error)</pre>
-<pre data-example="storage.CloseAndRemove">func CloseAndRemove(file *os.File)</pre>
 <pre data-example="storage.MergeContext">type MergeContext struct {
-	StorageA                             *Storage
-	StorageB                             *Storage
-	DstFile                              *os.File
-	DstW                                 *bufio.Writer
-	PostingListCursor, FrequenciesCursor uint64
-	// Cached token frequencies
-	PostingListCount                              uint64
-	PendingPostingLists                           []PendingPostingList
+	// Documents of A, which go before the ones of B
+	DocumentOffset                                uint32
 	Buffer                                        [8]byte
 	CachedBitmapChunk                             [OffsetBitmapCachedSize]uint32
-	DocumentOffset                                uint32
 	ReusableBitmap, BitmapForPostingListRetrieval roaring.Bitmap
-	// Iteration order
-	FieldsOrder FieldsOrder
-	// Positions tables of the output, nil when neither storage has positions
+
+	// Every table is written at its own place in the file. The three of the positions
+	// are nil when neither storage has them
+	FrequenciesW, FieldsW                 *bufio.Writer
 	PositionBlocksW, PositionsW, OffsetsW *bufio.Writer
+	PostingHeadersW, PostingDataW         *bufio.Writer
 	// Block of the next token frequency, written once it is full
 	PositionBlock PositionBlock
-	// Token frequencies and positions written so far
-	FrequenciesCount, PositionsCount uint64
+	// The ones that are being written. Here they are only one for all the tokens, because
+	// what goes to a writer is taken as something that stays in the heap
+	PostingHeader PostingListHeader
+	Token         Token
+	// Written so far
+	FrequenciesCount, PositionsCount, PostingDataSize uint64
 }</pre>
-<pre data-example="storage.FieldsOrder">type FieldsOrder struct {
-	A, B, Collision []uint64
-}</pre>
-<pre data-example="storage.FieldsOrder.Count">func (o *FieldsOrder) Count() (count uint64)</pre>
-<pre data-example="storage.PendingPostingList">type PendingPostingList struct {
-	IndexA int64
-	IndexB int64
-}</pre>
-<pre data-example="storage.CountTokensBetweenCollisionFields">func CountTokensBetweenCollisionFields(fieldA, fieldB *Field) (count uint64)</pre>
-<pre data-example="storage.DefaultBufferedWriterSize">const DefaultBufferedWriterSize = 4 &lt;&lt; 20</pre>
 <pre data-example="storage.OffsetBitmapCachedSize">const OffsetBitmapCachedSize = 16</pre>
-<pre data-example="storage.PendingPostingListSize">const PendingPostingListSize = unsafe.Sizeof(PendingPostingList{})</pre>
 
 <h2 id="file" data-index="Header; Footer; PositionBlock">The file</h2>
 <p>The structures of the file, as they are on disk. <a href="file-format.html">File format</a> puts them in their place.</p>
-<pre data-example="storage.VersionV4">// First version whose document ids are UUIDs. The files of textiplex v2.0 and older,
-// which have a 0, a 1 or a 2 here, had text of up to 128 bytes instead. A text does
-// not say which UUID it is, so those files cannot be read anymore.
-const VersionV4 uint16 = 4</pre>
-<pre data-example="storage.CurrentVersion">// Newest version SaveTo and Merge write. Load accepts every version from VersionV4
+<pre data-example="storage.VersionV5">// First version that keeps the values of the tokens in Storage.Strings. The files of
+// textiplex v2.1 and older, which have up to a 4 here, had every value inside of its
+// Token, in 128 bytes. Tokens are used as they are in the file, so those cannot be
+// read anymore.
+const VersionV5 uint16 = 5</pre>
+<pre data-example="storage.CurrentVersion">// Newest version SaveTo and Merge write. Load accepts every version from VersionV5
 // up to this one.
-const CurrentVersion = VersionV4</pre>
+const CurrentVersion = VersionV5</pre>
 <pre data-example="storage.MagicNumber">const MagicNumber uint64 = 0x7E7127E9</pre>
 <pre data-example="storage.FooterMagic">// Marks the end of a complete file. A file without it was truncated or never
 // finished writing.
@@ -402,6 +391,8 @@ const FooterMagic uint64 = 0x7E7127E9F007E2</pre>
 	TotalTokenFrequencies     uint64
 	// Without any, the file does not have their three tables
 	TotalPositions uint64
+	// Bytes of Storage.Strings
+	TotalStringsSize uint64
 }</pre>
 <pre data-example="storage.FieldHeader">type FieldHeader struct {
 	// xxh3 hashed representation of the field string
@@ -444,9 +435,6 @@ type Footer struct {
 	Magic    uint64
 }</pre>
 <p>The sizes are constants: <code>HeaderSize</code>, <code>FieldHeaderSize</code>, <code>TokenSize</code>, <code>DocumentIdSize</code>, <code>TokenFrequencyEntrySize</code>, <code>DocumentLengthEntrySize</code>, <code>PostingListHeaderSize</code>, <code>PositionBlockSize</code> and <code>FooterSize</code>.</p>
-<pre data-example="storage.MaxPostingListHeaders">const MaxPostingListHeaders = 5_000_000</pre>
-<pre data-example="storage.MaxPostingListHeadersBatch">func MaxPostingListHeadersBatch(l int) (n int)</pre>
-<p>How many headers of posting lists are written at once.</p>
 
 <h2 id="disk">Files on disk</h2>
 <pre data-example="storage.SyncDir">// SyncDir makes creates, renames and removals in dir durable.
@@ -462,7 +450,7 @@ func IsTemporaryFile(name, final string) bool</pre>
 	// error caused by the file's contents wraps it.
 	ErrCorrupt = errors.New("storage: corrupt index")
 	// The file was written by a newer version of textiplex, or by one from before
-	// VersionV4, whose document ids were not UUIDs.
+	// VersionV5.
 	ErrUnsupportedVersion = errors.New("storage: unsupported index version")
 	// The file's contents do not match the checksum in its footer.
 	ErrChecksum = fmt.Errorf("%w: checksum mismatch", ErrCorrupt)

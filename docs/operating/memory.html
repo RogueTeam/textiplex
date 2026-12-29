@@ -30,7 +30,7 @@
 </tr>
 <tr>
 <td>Merging</td>
-<td>Less than 100 MB for each merge at the same time</td>
+<td>About 10 MB for each merge at the same time</td>
 <td><code>MaxWorkers</code></td>
 </tr>
 <tr>
@@ -78,7 +78,11 @@
 </tr>
 <tr>
 <td>Each different term of each field</td>
-<td>176, plus its list of documents</td>
+<td>48, plus its list of documents</td>
+</tr>
+<tr>
+<td>Each different term, in however many fields it is</td>
+<td>Its text</td>
 </tr>
 <tr>
 <td>Each different word of each document</td>
@@ -90,7 +94,7 @@
 </tr>
 </tbody>
 </table>
-<p>Compared with the texts, that is from half of what they take to one and a half times as much. With positions, more than the texts. Three real cases:</p>
+<p>Compared with the texts, that is less than half of what they take if they are long, and about as much if they are short. With positions, more than the texts. Two real cases:</p>
 <table>
 <thead>
 <tr>
@@ -104,26 +108,26 @@
 <tr>
 <td>14,826 pages of technical documentation, without stop words</td>
 <td>62 MB</td>
-<td>33 MB</td>
-<td>82 MB</td>
+<td>25 MB</td>
+<td>74 MB</td>
 </tr>
 <tr>
 <td>The same pages, with stop words</td>
 <td>62 MB</td>
-<td>38 MB</td>
-<td>108 MB</td>
+<td>30 MB</td>
+<td>100 MB</td>
 </tr>
 <tr>
 <td>100,000 articles of Wikipedia, without stop words</td>
 <td>168 MB</td>
-<td>244 MB</td>
-<td>391 MB</td>
+<td>158 MB</td>
+<td>306 MB</td>
 </tr>
 </tbody>
 </table>
 <p>Two things make an index large:</p>
 <ul>
-<li><strong>Many different terms</strong>, because each takes at least 176 bytes. The names of an encyclopedia are some of them. Identifiers, hashes, numbers with decimals and times in nanoseconds are worse, because every document adds new ones. <a href="../indexing/numbers.html#many-values">Round them</a>, or leave them out of the text.</li>
+<li><strong>Many different terms</strong>, because each takes 48 bytes and its text, and then its list. The names of an encyclopedia are some of them. Identifiers, hashes, numbers with decimals and times in nanoseconds are worse, because every document adds new ones. <a href="../indexing/numbers.html#many-values">Round them</a>, or leave them out of the text.</li>
 <li><strong>Short texts.</strong> They hardly repeat a word, so almost each of their words takes its 10 bytes.</li>
 </ul>
 
@@ -140,12 +144,12 @@
 <tbody>
 <tr>
 <td>Without positions</td>
-<td>38 MB</td>
+<td>30 MB</td>
 <td>11 MB</td>
 </tr>
 <tr>
 <td>With positions</td>
-<td>108 MB</td>
+<td>100 MB</td>
 <td>46 MB</td>
 </tr>
 </tbody>
@@ -154,7 +158,7 @@
 <p>The pages are decompressed when they are read from disk, and stay in memory without compression. So it costs something the first time a page is read, and nothing after that. It also makes reading faster in slow disks.</p>
 
 <h2 id="merging" data-index="disk space, while merging">Space while merging</h2>
-<p>A merge writes the new segment before deleting the ones it comes from. The last one needs room for the whole index twice. <code>TemporaryDirectory</code> needs 16 bytes for each term of the new segment: for a hundred million terms, 1.6 GB.</p>
+<p>A merge writes the new segment before deleting the ones it comes from. The last one needs room for the whole index twice. There are no temporary files besides that one.</p>
 </main>
 </body>
 </html>

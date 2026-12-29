@@ -48,8 +48,7 @@ func BenchmarkWriter(b *testing.B) {
 		b.StopTimer()
 
 		var writer = textiplex.Writer{
-			TemporaryDirectory: testsuite.TempDirectory(b, "tmp-*"),
-			Directory:          testsuite.TempDirectory(b, "data-*"),
+			Directory: testsuite.TempDirectory(b, "data-*"),
 		}
 
 		b.StartTimer()
@@ -64,7 +63,6 @@ func BenchmarkWriter(b *testing.B) {
 		}
 		b.StopTimer()
 
-		os.RemoveAll(writer.TemporaryDirectory)
 		os.RemoveAll(writer.Directory)
 		b.StartTimer()
 	}

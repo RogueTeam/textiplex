@@ -150,9 +150,9 @@ func ValueScore(s *query.Searcher, ctx *query.QueryContext, field uint64, weight
 		return
 	}
 	var bitmap roaring.Bitmap
-	for i := range values.Tokens {
-		token := &values.Tokens[i]
-		encoded := token.Value.Bytes()
+	for i := range values.Tokens.Entries {
+		token := &values.Tokens.Entries[i]
+		encoded := token.Value(values.Tokens.Strings)
 		if len(encoded) != 8 {
 			continue // not an integer
 		}

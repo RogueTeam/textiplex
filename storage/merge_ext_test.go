@@ -23,9 +23,9 @@ func tokenValues(t *testing.T, s *storage.Storage, fieldHash uint64) []string {
 		t.FailNow()
 	}
 
-	out := make([]string, len(field.Tokens))
-	for i := range field.Tokens {
-		out[i] = string(field.Tokens[i].Value.Bytes())
+	out := make([]string, len(field.Tokens.Entries))
+	for i := range field.Tokens.Entries {
+		out[i] = string(field.Tokens.Entries[i].Value(field.Tokens.Strings))
 	}
 	return out
 }
@@ -39,9 +39,9 @@ func assertTokensSorted(t *testing.T, s *storage.Storage, fieldHash uint64) {
 	if !assertions.True(ok, "field %d must exist", fieldHash) {
 		return
 	}
-	for i := 1; i < len(field.Tokens); i++ {
-		prev := field.Tokens[i-1].Value.Bytes()
-		cur := field.Tokens[i].Value.Bytes()
+	for i := 1; i < len(field.Tokens.Entries); i++ {
+		prev := field.Tokens.Entries[i-1].Value(field.Tokens.Strings)
+		cur := field.Tokens.Entries[i].Value(field.Tokens.Strings)
 		assertions.Equal(-1, bytes.Compare(prev, cur),
 			"field %d tokens must be strictly ascending at %d: %q vs %q", fieldHash, i, prev, cur)
 	}
@@ -109,7 +109,7 @@ func TestMergeCollisionTokensInterleaved(t *testing.T) {
 	assertTokensSorted(t, merged, 1)
 
 	cat := getToken(t, merged, 1, "cat")
-	assertions.Equal(uint64(2), cat.FrequencyCount, "cat appears in both sides")
+	assertions.Equal(uint32(2), cat.FrequencyCount, "cat appears in both sides")
 	assertions.Equal([]uint32{0, 1}, postingDocIDs(merged, cat))
 	assertions.Equal([]uint32{1}, postingDocIDs(merged, getToken(t, merged, 1, "ant")))
 	assertions.Equal([]uint32{0}, postingDocIDs(merged, getToken(t, merged, 1, "apple")))
@@ -175,7 +175,7 @@ func TestMergeCollisionFullyShared(t *testing.T) {
 	assertions.Equal([]string{"alpha", "beta"}, tokenValues(t, merged, 1))
 
 	alpha := getToken(t, merged, 1, "alpha")
-	assertions.Equal(uint64(2), alpha.FrequencyCount)
+	assertions.Equal(uint32(2), alpha.FrequencyCount)
 	assertions.Equal([]uint32{0, 1}, postingDocIDs(merged, alpha))
 	assertions.Equal(
 		[]storage.TokenFrequencyEntry{{DocumentIndex: 0, Frequency: 2}, {DocumentIndex: 1, Frequency: 5}},
@@ -238,7 +238,7 @@ func TestMergeCollisionASubsetOfB(t *testing.T) {
 	merged := mergeAndLoad(t, &a, &b)
 
 	assertions.Equal([]string{"a", "b", "c", "d", "e"}, tokenValues(t, merged, 1))
-	assertions.Equal(uint64(2), getToken(t, merged, 1, "b").FrequencyCount)
+	assertions.Equal(uint32(2), getToken(t, merged, 1, "b").FrequencyCount)
 	assertions.Equal([]uint32{0, 1}, postingDocIDs(merged, getToken(t, merged, 1, "d")))
 	assertions.Equal([]uint32{1}, postingDocIDs(merged, getToken(t, merged, 1, "a")))
 }
@@ -283,7 +283,7 @@ func TestMergeCollisionBPostingOffset(t *testing.T) {
 	merged := mergeAndLoad(t, &a, &b)
 
 	tok := getToken(t, merged, 1, "shared")
-	assertions.Equal(uint64(3), tok.FrequencyCount)
+	assertions.Equal(uint32(3), tok.FrequencyCount)
 	assertions.Equal([]uint32{0, 1, 2}, postingDocIDs(merged, tok))
 }
 
@@ -375,7 +375,7 @@ func TestMergeSharedTokenSumsDocFrequency(t *testing.T) {
 	merged := mergeAndLoad(t, &a, &b)
 
 	tok := getToken(t, merged, 1, "k")
-	assertions.Equal(uint64(5), tok.FrequencyCount)
+	assertions.Equal(uint32(5), tok.FrequencyCount)
 	assertions.Equal([]uint32{0, 1, 2, 3, 4}, postingDocIDs(merged, tok))
 }
 
@@ -433,12 +433,12 @@ func TestMergeTFDocIDsMatchPosting(t *testing.T) {
 	merged := buildMixedMerged(t)
 
 	for fieldHash, field := range merged.Fields.Map {
-		for i := range field.Tokens {
-			tok := &field.Tokens[i]
+		for i := range field.Tokens.Entries {
+			tok := &field.Tokens.Entries[i]
 			assertions.Equal(
 				postingDocIDs(merged, tok),
 				tfDocIDs(merged, tok),
-				"field %d token %q: TF docs must equal posting docs", fieldHash, tok.Value.Bytes(),
+				"field %d token %q: TF docs must equal posting docs", fieldHash, tok.Value(merged.Strings),
 			)
 		}
 	}
@@ -450,11 +450,11 @@ func TestMergePostingCardinalityEqualsFreqCount(t *testing.T) {
 	merged := buildMixedMerged(t)
 
 	for fieldHash, field := range merged.Fields.Map {
-		for i := range field.Tokens {
-			tok := &field.Tokens[i]
+		for i := range field.Tokens.Entries {
+			tok := &field.Tokens.Entries[i]
 			assertions.Len(
 				postingDocIDs(merged, tok), int(tok.FrequencyCount),
-				"field %d token %q: posting size must equal FrequencyCount", fieldHash, tok.Value.Bytes(),
+				"field %d token %q: posting size must equal FrequencyCount", fieldHash, tok.Value(merged.Strings),
 			)
 		}
 	}
@@ -540,7 +540,7 @@ func TestMergeCollisionAvgdlMixedTokens(t *testing.T) {
 
 	assertions.InDelta(2.0, merged.Fields.Map[1].AvgDocumentLength, 1e-9) // (3+1+2)/3
 	assertions.Equal([]string{"aside", "bside", "shared"}, tokenValues(t, merged, 1))
-	assertions.Equal(uint64(3), getToken(t, merged, 1, "shared").FrequencyCount)
+	assertions.Equal(uint32(3), getToken(t, merged, 1, "shared").FrequencyCount)
 	assertions.Equal([]uint32{0, 1, 2}, postingDocIDs(merged, getToken(t, merged, 1, "shared")))
 	assertions.Equal([]uint32{0}, postingDocIDs(merged, getToken(t, merged, 1, "aside")))
 	assertions.Equal([]uint32{2}, postingDocIDs(merged, getToken(t, merged, 1, "bside")))
@@ -675,8 +675,8 @@ func TestMergeSameTokenValueDifferentFields(t *testing.T) {
 
 	f1 := getToken(t, merged, 1, "dup")
 	f2 := getToken(t, merged, 2, "dup")
-	assertions.Equal(uint64(1), f1.FrequencyCount)
-	assertions.Equal(uint64(1), f2.FrequencyCount)
+	assertions.Equal(uint32(1), f1.FrequencyCount)
+	assertions.Equal(uint32(1), f2.FrequencyCount)
 	assertions.Equal([]uint32{0}, postingDocIDs(merged, f1))
 	assertions.Equal([]uint32{1}, postingDocIDs(merged, f2), "field 2 dup is the b doc")
 }
@@ -701,8 +701,8 @@ func TestMergeTokenValueCollidesAcrossFieldsNotMerged(t *testing.T) {
 
 	f3 := getToken(t, merged, 3, "x")
 	f4 := getToken(t, merged, 4, "x")
-	assertions.Equal(uint64(2), f3.FrequencyCount)
-	assertions.Equal(uint64(2), f4.FrequencyCount)
+	assertions.Equal(uint32(2), f3.FrequencyCount)
+	assertions.Equal(uint32(2), f4.FrequencyCount)
 	assertions.Equal([]uint32{0, 1}, postingDocIDs(merged, f3))
 	assertions.Equal([]uint32{0, 1}, postingDocIDs(merged, f4))
 }

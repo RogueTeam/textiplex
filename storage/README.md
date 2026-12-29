@@ -10,6 +10,7 @@
 │  total_posting_lists_data_size (8B)                 │
 │  total_token_frequencies (8B)                       │
 │  total_positions (8B)                               │
+│  total_strings_size (8B)                            │
 ├─────────────────────────────────────────────────────┤
 │                  DOC ID TABLE                       │
 │  [UUID (16B)] × total_docs                          │
@@ -41,12 +42,12 @@
 │  │  (sorted by doc_index ascending)              │  │
 │  ├───────────────────────────────────────────────┤  │
 │  │             TOKEN ENTRIES                     │  │
-│  │  [frequency_count (8B) |                      │  │
+│  │  [value_offset (8B) | value_size (4B) |       │  │
+│  │   frequency_count (4B) |                      │  │
 │  │   posting_list_index (8B) |                   │  │
-│  │   frequencies_index (8B) |                    │  │
-│  │   value_size (8B) | value_data (128B)]        │  │
+│  │   frequencies_index (8B)]                     │  │
 │  │  × token_count                                │  │
-│  │  (fixed 160B stride; sorted alphabetically)   │  │
+│  │  (fixed 32B stride; sorted alphabetically)    │  │
 │  └───────────────────────────────────────────────┘  │
 │  ...repeated for each field...                      │
 ├─────────────────────────────────────────────────────┤
@@ -57,17 +58,24 @@
 │  start of the bitmap bytes)                         │
 │  (indexed by posting_list_index)                    │
 ├─────────────────────────────────────────────────────┤
+│                     STRINGS                         │
+│  the values of the tokens of all the fields, one    │
+│  after the other: sorted, each one only once        │
+│  (total_strings_size bytes)                         │
+├─────────────────────────────────────────────────────┤
 │                      FOOTER                         │
 │  checksum (8B, xxh3 of every byte before it)        │
 │  footer magic (8B)                                  │
 └─────────────────────────────────────────────────────┘
 ```
 
-The version in the header is 4. The files of textiplex v2.0 and before say 0, 1 or 2 there: their doc IDs were text, in slots of 136 bytes, and `Load` rejects them with `ErrUnsupportedVersion`.
+The version in the header is 5. The files of textiplex v2.1 and before say up to 4 there: they had the value of each token inside of its entry, in 128 bytes, and `Load` rejects them with `ErrUnsupportedVersion`.
 
 ## Invariants
 
-- Doc IDs are the 16 bytes of a `uuid.UUID`, so the table is a `[]uuid.UUID`. Token values are stored as `RawValue`: an 8-byte length plus a fixed `MaxRawValueSize`-byte (currently **128**) inline buffer. The doc ID stride is therefore **16 B**; the token entry stride (3 × 8 B index fields + `RawValue`) is **160 B**; the doc-length entry stride is **8 B** (two `uint32` fields, no padding). The fixed stride is what allows the doc ID table and each field's token table to be mapped directly over the file as native Go slices (`unsafe.Slice`) with zero allocation and zero deserialization.
+- `Storage.Strings` has the values of the tokens of all the fields, one right after the other, sorted by their bytes and each one only once: with the tokens *New* and *York* in a field and *SOME-UUID* and *York* in another, it is `NewSOME-UUIDYork`. A token has `ValueOffset` and `ValueSize`, and `token.Value(s.Strings)` returns its bytes, or nothing if they do not fit (a damaged file). Two fields with the same value point to the same bytes. As the strings are sorted, the tokens of a field go forward through them.
+- The strings go last, right before the footer, because they and the bitmaps are the only regions that are not made of aligned records. Where they start is known from their size, which is in the header.
+- Doc IDs are the 16 bytes of a `uuid.UUID`, so the table is a `[]uuid.UUID`. The token entry stride is **32 B**; the doc-length entry stride is **8 B** (two `uint32` fields, no padding). The fixed stride is what allows the doc ID table and each field's token table to be mapped directly over the file as native Go slices (`unsafe.Slice`) with zero allocation and zero deserialization.
 - Doc IDs are stored in the order the documents were passed to `BuildFrom`; `Merge` appends B's IDs after A's. They are not sorted. A document's position in the table is its internal sequential ID used in posting lists and TF entries.
 - Token frequencies are written immediately after the doc ID table, before the field blocks. Each `TokenFrequencyEntry` is a fixed 8 B record: `doc_index (uint32, 4B) | frequency (uint32, 4B)` — both fields are naturally aligned, so the struct carries no padding. The `FrequenciesIndex` in a token entry is an absolute offset into this region; the relevant slice is `TokenFrequencies[FrequenciesIndex : FrequenciesIndex+FrequencyCount]`.
 - The positions region exists only if `total_positions` is not zero, which is when at least one document has positions. It is three tables of fixed stride: a 16 B `PositionBlock` per 64 token frequencies, the positions and the offsets (both `uint32`). The positions of a TF entry are the `frequency` ones that follow the ones of the TF entry before it. `PositionBlock.Start` is where the block begins, so finding a TF entry's positions takes at most 63 additions over neighbouring entries, and locating them costs 0.25 B per TF entry instead of 8 B. `PositionBlock.Mask` has a bit per TF entry: a document without positions leaves its bits unset and stores nothing. Offsets are a table of their own because scoring never reads them, so they never leave the disk for a query.
@@ -86,7 +94,7 @@ Several count/size fields are stored as 32-bit integers to keep the on-disk reco
 | `DocumentLengthEntry.Length` | `uint32` | 4.29B tokens | Per-document field length in tokens, used as `docLen` in BM25. |
 | `Storage.Positions`, `Storage.Offsets` | `uint32` | 4.29B tokens, 4 GiB of text | Per field of one document. How many there are in the file is 64-bit. |
 
-No token frequency can exceed `uint32`, so these widths are safe for any corpus that fits the 4.29B-document ceiling. Fields that index the *whole file* (`FieldCount`, `TotalPostingLists`, `TotalTokenFrequencies`, `FrequenciesIndex`, `PostingListIndex`, per-token `FrequencyCount`, posting list offsets and lengths, and all byte offsets during load) remain 64-bit.
+No token frequency can exceed `uint32`, so these widths are safe for any corpus that fits the 4.29B-document ceiling. `Token.FrequencyCount` counts documents, so it is a `uint32` too, and `Token.ValueSize` is another one: `BuildFrom` cuts a value of more than 4 GiB. Fields that index the *whole file* (`FieldCount`, `TotalPostingLists`, `TotalTokenFrequencies`, `FrequenciesIndex`, `PostingListIndex`, `ValueOffset`, posting list offsets and lengths, and all byte offsets during load) remain 64-bit.
 
 > **When shrinking these widths, keep buffer-length math 64-bit.** During load the remaining-buffer bounds check must compare `uint64(len(buffer))` against the (now 32-bit) record size — never `uint32(len(buffer))`. On a multi-GB index the buffer length exceeds `uint32` range, and truncating it there makes the posting-list bounds check compare against the low 32 bits of the length, which fails spuriously on exactly the large files this engine targets.
 
@@ -110,7 +118,7 @@ err = s.SaveTo("index.bin")   // temp file + buffered writes + checksum footer
 `SaveTo` owns the whole write. It writes to a temporary file next to the
 destination (`.index.bin.<random>.tmp`): the header, doc ID table, token frequencies,
 positions and field blocks through a 4 MiB buffered writer, then the posting-list headers and
-bitmap bytes, then the footer with the xxh3 checksum of everything before it.
+bitmap bytes, the strings, and the footer with the xxh3 checksum of everything before it.
 It then syncs the file, renames it over the destination and syncs the directory.
 
 Until the rename, the destination is untouched: a failure or crash leaves any
@@ -123,8 +131,7 @@ its target replaced, not the link. `SaveToNew` does the same but refuses to repl
 caller-provided buffer" entry point.
 
 `BuildFrom` returns `ErrTooManyDocuments` past the `uint32` document limit,
-leaving the storage unchanged. A token over `MaxRawValueSize` bytes is cut to that
-size. A storage loaded from a file is closed only once the new one is built, so
+leaving the storage unchanged. A storage loaded from a file is closed only once the new one is built, so
 documents may point into the old mapping (for example to rebuild an index from
 its own tokens). A token listed twice in one document's field
 has its frequencies summed, and a field listed twice in one document has its
@@ -150,7 +157,7 @@ defer s.Close()              // munmap + close fd
 
 `Load` maps the file read-only and points every table (`DocumentsIds`,
 `TokenFrequencies`, the positions tables, each field's `DocumentLengths` and
-`Tokens`, and the posting lists) directly into the mapped pages via `unsafe.Slice`. Nothing is copied out
+`Tokens`, the posting lists and `Strings`) directly into the mapped pages via `unsafe.Slice`. Nothing is copied out
 of the mapping, so the `Storage` is valid only until `Close`. `Close` clears the
 storage so that stale use fails cleanly; slices taken from it before `Close`
 must not be used afterwards. `Load` on a storage that is already loaded closes
@@ -172,7 +179,7 @@ if err := s.Verify(); err != nil { // errors.Is(err, ErrCorrupt); ErrChecksum fo
 ```
 
 It compares the file's xxh3 with the footer, then checks every internal
-reference: tokens fit their 128-byte slots and are strictly sorted, each token's
+reference: the values of the tokens are inside of the strings and strictly sorted, each token's
 frequencies and posting list are in range, name the same documents, and
 reference only existing documents, and the position blocks account for every
 position.
@@ -220,13 +227,16 @@ Both are `nil` for a document without positions and for a damaged range.
 
 ## Merge
 
-`Merger.Merge` combines two storages into a single output file using a
-streaming, temp-file-backed pipeline. No output size pre-computation is
-required. The only precondition is that no doc ID is in both: the output would
+`Merger.Merge` combines two storages into a single output file by streaming both of
+them into it. It first goes through the tokens once to count the ones of each field,
+which is the only size that the inputs do not say. With it every table has its place
+in the output before anything is written, so there are no temporary files, and
+nothing is kept for each token or document: a merge takes about 10 MB, whatever the
+size of its inputs. The only precondition is that no doc ID is in both: the output would
 have two documents with it.
 
 ```go
-m := storage.Merger{TempDir: "/tmp"} // scratch files written here during merge
+m := storage.Merger{}
 
 err := m.Merge("merged.bin", &a, &b)
 
@@ -246,24 +256,26 @@ new file with a fresh checksum.
 
 ### Merge semantics
 
-Fields are classified into three groups per merge:
+Fields are written in the order of their hashes. One that only one storage has is an
+empty field in the other, so all of them are merged in the same way, token by token:
 
-- **A-only fields**: written verbatim, indices resequenced via global cursors.
-- **B-only fields**: written with all internal doc indices shifted by
-  `len(a.DocumentsIds)`. Posting list bitmaps are re-encoded with the offset
-  applied. Token frequency `DocumentIndex` values are shifted accordingly.
-- **Collision fields** (same field hash in both): tokens are further
-  classified as A-only, B-only, or shared. Shared tokens have their posting
-  lists unioned (B's doc IDs shifted before OR), their frequency slices
-  concatenated (B's entries shifted), and `FrequencyCount` summed.
-  `AvgDocumentLength` is recomputed from the merged `DocumentLengths` slice.
+- **Tokens that only A has**: their frequencies and posting list are copied verbatim.
+- **Tokens that only B has**: every internal doc index is shifted by
+  `len(a.DocumentsIds)`, in the frequencies and in the posting list, which is encoded
+  again.
+- **Tokens in both**: the frequencies are the ones of A and then the shifted ones of
+  B, the posting lists are unioned, and `FrequencyCount` is the sum.
 
-Field count in the output is `len(a.Fields) + len(b.Fields) - collisions`.
+`AvgDocumentLength` is recomputed if the field is in both.
+
+The strings and the token entries are written at the end, in one walk over all the
+fields at once in the order of the values, with a heap that says which field has the
+next one. That is how each value is written once and in order, and the entries are
+written then because it is when the place of their value is known.
 
 Positions do not depend on the document's index, so they are copied verbatim, one
-slice per token and side, while the token frequencies are written. The sizes of
-the three tables are known beforehand, so each has its own writer at its place in
-the output and no scratch file is needed. Only the blocks are computed again. If
+slice per token and side, while the token frequencies are written. Only the blocks are
+computed again. If
 just one side has positions, the documents of the other one get unset bits.
 
 ### Large-corpus ingestion pattern
@@ -310,15 +322,15 @@ Where:
 ## Benchmarks
 
 1M documents with 3 fields each and 1 unique token per field.
-Medians of 5 runs of v2.1.0 on an Intel Core i7-1280P, Linux, amd64, Go 1.27.4.
+Medians of 5 runs of v2.2.0 on an Intel Core i7-1280P, Linux, amd64, Go 1.27.4.
 The [README](../README.md#current-code) has the rest of them, and the comparison
 with other engines.
 
 | Operation | Time | Throughput | Heap | Allocs |
 |---|---|---|---|---|
-| BuildFrom | 1.74 s | — | 1.58 GB | 21.2M |
-| Merge 2×500K→1M | 873 ms | 740 MB/s | 0.96 GB | 15.0M |
-| Load | 3.54 ms | — | 2.1 KB | 8 |
+| BuildFrom | 1.71 s | — | 1.25 GB | 21.2M |
+| Merge 2×500K→1M | 745 ms | 392 MB/s | 0.44 GB | 12.0M |
+| Load | 3.53 ms | — | 2.7 KB | 8 |
 
 `Load` maps the file and slices it. All it goes through is the header of each
 posting list, 16 bytes per token, so no throughput figure is given. Heap is the

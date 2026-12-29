@@ -24,6 +24,8 @@ Settled decisions. Do not undo them as part of something else:
 - **Files are immutable.** No updates, no deletes, nothing rewritten in place.
 - **Fixed-size records mapped as Go slices.** Nothing is decoded on load and
   nothing is compressed: the filesystem does that (btrfs with zstd).
+- **The values of the tokens are apart**, in `Storage.Strings`: one `[]byte` for all the
+  fields, sorted and without repetitions. A `Token` says where its value is.
 - **Document ids are UUIDs**, `uuid.UUID` of the standard library, directly: in
   `Document`, in the file and in the results. No type around it, and no other kind of
   id. Whoever has another kind of key turns it into one (`docs/indexing/ids.html`).
@@ -109,13 +111,15 @@ Imports only go down:
 4. `BuildFrom` keeps a btree per field from token to frequencies. Once every
    document is in, it goes field by field and token by token, in order, appending
    to the final tables and releasing what it is done with. The position of a
-   document in the batch is its internal index.
+   document in the batch is its internal index. The values of all the fields are
+   joined at the end, with a `tokensHeap`.
 5. `Writer.Merge` merges pairs in parallel until one segment is left. In
    `Merger.Merge` B's documents go after A's, so A is copied as it is and every
-   document index of B is shifted. Fields are A's only, B's only, or in both, and
-   the tokens of the last ones are merged in order. The posting lists still to be
-   written are kept in a mapped scratch file and not on the heap, because there is
-   one per token.
+   document index of B is shifted. It walks the tokens three times with `fieldTokens`:
+   to count them, which gives every table its place in the file; field by field, to
+   write what each token has; and all the fields at once in the order of the values, to
+   write the strings and the tokens. There are no temporary files, and nothing is kept
+   for each token from one walk to the next.
 
 ### Querying
 
@@ -144,10 +148,13 @@ Imports only go down:
 ### The file
 
 In order: header, document ids, token frequencies, positions (if there are any), one
-block per field (header, document lengths, tokens), posting lists, footer.
+block per field (header, document lengths, tokens), posting lists, strings, footer.
 
 - `Storage.DocumentsIds` is a `[]uuid.UUID` over the file. The place of a document in
   it is its index in all the other tables.
+- `Token.ValueOffset` and `ValueSize` are a range of `Storage.Strings`. Only `Token.Value`
+  turns them into bytes, and it checks that they fit. Fields with the same value share
+  it. The strings go last because they do not have to be aligned.
 - `Token.FrequenciesIndex` and `FrequencyCount` are a range of the token
   frequencies, one per document, ascending. `Token.PostingListIndex` is a roaring
   bitmap with the same documents.
@@ -157,7 +164,7 @@ block per field (header, document lengths, tokens), posting lists, footer.
 - `positions` and `offsets` are separate tables because scoring only needs one.
 
 To change the format: add a `VersionV*` constant, keep reading every version since
-`VersionV4`, write the new version **only when the file uses what it adds**, extend
+`VersionV5`, write the new version **only when the file uses what it adds**, extend
 `Verify` and the fuzz seeds, and update both READMEs and `docs/reference/file-format.html`.
 Every table has a fixed stride and is mapped with `mapSlice`, which checks it fits.
 Never trust a count, an index or an offset that comes from a file.
@@ -165,9 +172,9 @@ Never trust a count, an index or an offset that comes from a file.
 No change is too small for a new version. Before v1.9.0 the format changed several
 times and the number did not, so those files could not be told from damaged ones.
 
-Version 4 was a new start. The ids of the ones before it, 0 to 2 in the file, were text
-in 136 bytes, which cannot become UUIDs: `Load` rejects them with
-`ErrUnsupportedVersion`.
+Version 5 was a new start. The ones before it, up to 4 in the file, had every value
+inside of its token, in 128 bytes, and before 4 the ids were text. Neither can be mapped
+as they are now: `Load` rejects them with `ErrUnsupportedVersion`.
 
 ### Crash safety
 
@@ -187,7 +194,7 @@ change to `writer.go`, `atomic.go` or `merge.go`.
 - Everything a loaded `Storage` hands out points into the mapping: tokens, ids,
   frequencies, positions, and bitmaps decoded with `Bitmap`. It is read-only, dies
   with `Close`, and a bitmap has to be cloned before changing it.
-- `Reader` holds a read lock while it scores and while it copies an id, never while
+- `Reader` holds a read lock while it scores and while it reads an id, never while
   the consumer has control. `generation` stops iterators of a closed index.
 - One process writes to a `Directory`, and `Merge` does not run along `Batch`.
 - A built or loaded `Storage` is only read. State of a query lives in its
@@ -205,7 +212,7 @@ change to `writer.go`, `atomic.go` or `merge.go`.
   without.
 - Fuzzy terms are off until `LevenshteinMaxK` is set.
 - Index and query analyze a field with the same tokenizer. It is the caller's job.
-- Tokens over 128 bytes are cut.
+- A token is kept complete, whatever its length, and only the complete value finds it.
 - Anything wrong with the contents of a file is an error wrapping `ErrCorrupt`. A
   query over a damaged file loses results, it does not panic.
 - An index without positions has none of their tables in the file.
@@ -231,8 +238,7 @@ switches between two behaviors.
 
 - Named results, `(freqs TokenFrequencies, err error)`, and early returns.
 - `switch` over `if` chains, `for i := range n`, `min`, `max`, `clear`, `slices`.
-- Take a pointer to the element, `token := &field.Tokens[i]`, never a copy of a
-  160 byte record.
+- Take a pointer to the element, `token := &field.Tokens.Entries[i]`, and not a copy.
 - Structs as bytes only through `pointers`. Mapped tables only through `mapSlice`.
 - No panics, no logging, no global state, no new dependencies.
 
@@ -255,16 +261,16 @@ The hard limits:
 1. **Whoever does not use a feature does not pay for it.** Not in time, not in
    allocations, not in the file. If it cannot be free it is opt-in, with a
    constructor or a struct field that is off by default. Positions are the example:
-   they make a text index 1.6 to 3.2 times as large, so they are
+   they make a text index two or three times as large, so they are
    `fields.TextFieldWithPositions` and `TextField` did not change.
 2. **Allocations of the existing benchmarks do not go up.** They are exact and do
    not depend on the machine:
 
    | Benchmark | allocs/op | B/op |
    |---|---|---|
-   | `BuildFrom`, 1M documents | 21.24M | 1.58 GB |
-   | `Merge`, 2 × 500K | 15.00M | 0.96 GB |
-   | `LoadBytes` | 8 | 2.1 KB |
+   | `BuildFrom`, 1M documents | 21.24M | 1.25 GB |
+   | `Merge`, 2 × 500K | 12.00M | 0.44 GB |
+   | `LoadBytes` | 8 | 2.7 KB |
    | `SearchSelective` | 38 | 824 B |
    | `SearchShould` | 65 | 36 KB |
    | `ReaderQueryString/selective` | 125 | 8.3 KB |
@@ -272,8 +278,10 @@ The hard limits:
 3. **`Load` does not read the data.** It maps the file, slices it, walks the fields
    and adds up the lengths of the posting lists. Those 16 bytes per token are the
    only thing it may touch that grows with the index.
-4. **`Merge` has no structure per token or per document on the heap.** Its memory
-   is buffers, one bitmap at a time, and at most 5M posting list headers (80 MB).
+4. **`Merge` keeps nothing per token or per document**, neither on the heap nor in a
+   temporary file. Its memory is a buffer of 1 MB per table and one bitmap at a time,
+   about 10 MB. If something new needs to know a size, count it first: a walk over two
+   sorted tables costs little.
 5. **`BuildFrom` releases as it goes.** What it holds at once is one batch, the
    tables being built and the accumulators of the fields not built yet.
 6. **Records do not grow.** One more field in these is paid millions of times:
@@ -283,7 +291,7 @@ The hard limits:
    | `TokenFrequencyEntry` | 8 | `TokenDefinition` | 32 |
    | `DocumentLengthEntry` | 8 | `FieldDefinition` | 48 |
    | `PositionBlock` (per 64) | 16 | `tokenizer.Token` | 32 |
-   | `Token` | 160 | `query.Score` | 8 |
+   | `Token` | 32 | `query.Score` | 8 |
    | `uuid.UUID` | 16 | `Document` | 40 |
 
    Look for padding before adding: `tokenizer.Token.Offset` was free.
@@ -323,7 +331,7 @@ each one in its fastest way, and in its last version. The README has the results
 one run on one machine: replace all of them or none. In the last one, the others win
 in two things. Searches that many documents match, because `ResolveScores` sorts all
 of them and the others keep only the best 10 as they go. And the size of the index,
-because nothing in the file is compressed and a term takes at least 176 bytes.
+because nothing in the file is compressed.
 
 ## Testing
 
@@ -335,7 +343,7 @@ because nothing in the file is compressed and a term takes at least 176 bytes.
   model of its documents, `positions_test.go` against its texts,
   `searcher_phrase_test.go` against every combination of positions, and
   `TestBM25MatchesFormula` every copy of the hot loop against the formula.
-- `testsuite` has what most tests need: `MakeDoc`, `MakeField`, `MakeToken`,
+- `testsuite` has what most tests need: `MakeDoc`, `MakeField`, `MakeToken`, `MakeTokens`,
   `RoundTrip`, `RunQuery`, `TempFilename`. Look there before writing another. Tests
   tell their documents apart by a name of up to 16 bytes: `MakeId` makes the id of it,
   and `IdName` gets it back.
@@ -438,8 +446,8 @@ adjectives.
 - What breaks a program ends with a paragraph `BREAKING CHANGE: ...`, which makes a
   major version. In Go that also changes the import path: `go.mod`, every import,
   the `go.mod` of `bench/textiplex` and `bench/bluge_fork`, the README and `docs/`.
-  v2.1.0 changed the ids of the documents in a minor version, decided on purpose
-  because there were very few users. It is not a precedent.
+  v2.1.0 changed the ids of the documents in a minor version and v2.2.0 the tokens,
+  decided on purpose because there were very few users. It is not a precedent.
 - Pushing to `dev` tags a version and pushing to `main` releases it. Pushing anywhere
   runs the tests.
 - The version comes from the last commit of the push only. Push one commit at a time.
@@ -447,7 +455,7 @@ adjectives.
 
 ## Known issues
 
-As of 2.1.0. All of them come from before. Remove each one with its fix.
+As of 2.2.0. All of them come from before. Remove each one with its fix.
 
 - `BM25Score` also adds the points of the queries joined with `&!`. In
   `fox &! +lake +big`, a document with *fox* and *lake* is not excluded, and it ranks

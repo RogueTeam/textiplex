@@ -58,7 +58,7 @@ nextField:
 				continue nextField
 			}
 			freqs[i] = s.Storage.FrequenciesOf(tokens[i])
-			idf += InverseDocumentFrequency(uint64(len(field.DocumentLengths)), tokens[i].FrequencyCount)
+			idf += InverseDocumentFrequency(uint64(len(field.DocumentLengths)), uint64(tokens[i].FrequencyCount))
 		}
 
 		candidates := &ctx.Bitmap

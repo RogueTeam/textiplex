@@ -178,7 +178,7 @@ func TestFieldStructure(t *testing.T) {
 						if !assertions.True(ok, "token %q must exist in field", wantVal) {
 							return
 						}
-						assertions.Equal([]byte(wantVal), tok.Value.Bytes())
+						assertions.Equal([]byte(wantVal), tok.Value(s.Strings))
 					})
 				}
 			}
@@ -254,7 +254,7 @@ func TestPostingLists(t *testing.T) {
 				return
 			}
 
-			assertions.Equal(tc.wantDocFreq, tok.FrequencyCount)
+			assertions.Equal(tc.wantDocFreq, uint64(tok.FrequencyCount))
 
 			s.PostingLists.Get(int64(tok.PostingListIndex)).UnsafeBitmap(&bitmapForPostingListRetrieval)
 			assertions.Equal(tc.wantDocIndices, bitmapForPostingListRetrieval.ToArray())
@@ -324,7 +324,7 @@ func TestTokenFrequencies(t *testing.T) {
 				return
 			}
 
-			freqs := s.TokenFrequencies[tok.FrequenciesIndex : tok.FrequenciesIndex+tok.FrequencyCount]
+			freqs := s.TokenFrequencies[tok.FrequenciesIndex : tok.FrequenciesIndex+uint64(tok.FrequencyCount)]
 			assertions.Equal(tc.wantFreqs, []storage.TokenFrequencyEntry(freqs))
 		})
 	}
@@ -427,29 +427,29 @@ func TestRoundTrip(t *testing.T) {
 
 					assertions.InDelta(origField.AvgDocumentLength, loadedField.AvgDocumentLength, 0.0001)
 					assertions.Equal(origField.DocumentLengths, loadedField.DocumentLengths)
-					assertions.Equal(len(origField.Tokens), len(loadedField.Tokens))
+					assertions.Equal(len(origField.Tokens.Entries), len(loadedField.Tokens.Entries))
 
-					for origTokIdx := range origField.Tokens {
-						origTok := &origField.Tokens[origTokIdx]
+					for origTokIdx := range origField.Tokens.Entries {
+						origTok := &origField.Tokens.Entries[origTokIdx]
 
-						t.Run(origTok.Value.UnsafeString(), func(t *testing.T) {
+						t.Run(string(origTok.Value(original.Strings)), func(t *testing.T) {
 							assertions := assert.New(t)
 
-							loadedTok, ok := loadedField.Tokens.GetString(origTok.Value.UnsafeString())
-							if !assertions.True(ok, "token %q must survive round-trip", origTok.Value) {
+							loadedTok, ok := loadedField.Tokens.GetString(string(origTok.Value(original.Strings)))
+							if !assertions.True(ok, "token %q must survive round-trip", origTok.Value(original.Strings)) {
 								return
 							}
 
 							assertions.Equal(origTok.FrequencyCount, loadedTok.FrequencyCount)
-							assertions.Equal(origTok.Value, loadedTok.Value)
+							assertions.Equal(origTok.Value(original.Strings), loadedTok.Value(loaded.Strings))
 
 							original.PostingLists.Get(int64(origTok.PostingListIndex)).UnsafeBitmap(&origBitmapForPostingListRetrieval)
 							loaded.PostingLists.Get(int64(loadedTok.PostingListIndex)).UnsafeBitmap(&loadedBitmapForPostingListRetrieval)
 
 							assertions.Equal(origBitmapForPostingListRetrieval.GetCardinality(), loadedBitmapForPostingListRetrieval.GetCardinality())
 
-							origFreqs := original.TokenFrequencies[origTok.FrequenciesIndex : origTok.FrequenciesIndex+origTok.FrequencyCount]
-							loadedFreqs := loaded.TokenFrequencies[loadedTok.FrequenciesIndex : loadedTok.FrequenciesIndex+loadedTok.FrequencyCount]
+							origFreqs := original.TokenFrequencies[origTok.FrequenciesIndex : origTok.FrequenciesIndex+uint64(origTok.FrequencyCount)]
+							loadedFreqs := loaded.TokenFrequencies[loadedTok.FrequenciesIndex : loadedTok.FrequenciesIndex+uint64(loadedTok.FrequencyCount)]
 							assertions.Equal([]storage.TokenFrequencyEntry(origFreqs), []storage.TokenFrequencyEntry(loadedFreqs))
 						})
 					}
@@ -642,7 +642,10 @@ func TestPostingListWithoutRuns(t *testing.T) {
 					DocumentCount: documents,
 				},
 			}
-			s.Fields.Set(1, &storage.Field{Tokens: storage.Tokens{{Value: storage.RawValueFrom("token"), FrequencyCount: 1}}})
+			tokens := testsuite.MakeTokens("token")
+			tokens.Entries[0].FrequencyCount = 1
+			s.Strings = tokens.Strings
+			s.Fields.Set(1, &storage.Field{Tokens: tokens})
 
 			var bitmap roaring.Bitmap
 			assertions.NotPanics(func() {

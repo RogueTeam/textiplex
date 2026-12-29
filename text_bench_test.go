@@ -108,8 +108,7 @@ func benchmarkTextWriter(b *testing.B, textField textFieldFunc) {
 	for b.Loop() {
 		b.StopTimer()
 		writer := textiplex.Writer{
-			TemporaryDirectory: testsuite.TempDirectory(b, "tmp-*"),
-			Directory:          testsuite.TempDirectory(b, "data-*"),
+			Directory: testsuite.TempDirectory(b, "data-*"),
 		}
 		debug.FreeOSMemory()
 		os.WriteFile("/proc/self/clear_refs", []byte("5"), 0) // peak = current
@@ -134,11 +133,10 @@ func benchmarkTextWriter(b *testing.B, textField textFieldFunc) {
 		}
 		indexSize = info.Size()
 		os.RemoveAll(writer.Directory)
-		os.RemoveAll(writer.TemporaryDirectory)
 		b.StartTimer()
 	}
-	b.ReportMetric(float64(peak)/(1<<20), "peak-RSS-MB")
-	b.ReportMetric(float64(indexSize)/(1<<20), "index-MB")
+	b.ReportMetric(float64(peak)/1e6, "peak-RSS-MB")
+	b.ReportMetric(float64(indexSize)/1e6, "index-MB")
 	b.ReportMetric(float64(indexSize)/float64(textSize), "index/text")
 }
 
@@ -147,7 +145,7 @@ func benchmarkTextWriter(b *testing.B, textField textFieldFunc) {
 // as a phrase when the index has positions.
 func benchmarkTextReader(b *testing.B, textField textFieldFunc) {
 	docs, vocab := prepareTextCorpus()
-	writer := textiplex.Writer{TemporaryDirectory: b.TempDir(), Directory: b.TempDir()}
+	writer := textiplex.Writer{Directory: b.TempDir()}
 	writeTextIndex(b, &writer, docs, textField)
 
 	reader := &textiplex.Reader{DefaultTokenizer: en.Tokenizer}

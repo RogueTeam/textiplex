@@ -47,7 +47,7 @@ func indexProducts(directory string, products []Product) (err error) {
 		}
 		batch.Insert(product.ID, size, document...)
 	}
-	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: os.TempDir()}
+	writer := textiplex.Writer{Directory: directory}
 	if err = writer.Batch(batch); err != nil {
 		return err
 	}

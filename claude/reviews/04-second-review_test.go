@@ -43,7 +43,7 @@ func TestRegression_SavedFilePermissions(t *testing.T) {
 		t.Fatalf("replaced file mode %v, want 0640", info.Mode().Perm())
 	}
 
-	w := &textiplex.Writer{Directory: t.TempDir(), TemporaryDirectory: t.TempDir()}
+	w := &textiplex.Writer{Directory: t.TempDir()}
 	if err := w.Batch(mkBatch(mkDoc("c", "z"))); err != nil {
 		t.Fatal(err)
 	}
@@ -154,9 +154,9 @@ func TestRegression_RebuildFromOwnTokens(t *testing.T) {
 		var docs []*storage.Document
 		for i := range s.DocumentsIds {
 			fd := &storage.FieldDefinition{Hash: xxh3.HashString(tagField), Length: 1}
-			for j := range field.Tokens {
+			for j := range field.Tokens.Entries {
 				// Values alias the mapping that BuildFrom replaces.
-				fd.Tokens = append(fd.Tokens, &storage.TokenDefinition{Value: field.Tokens[j].Value.Bytes(), Frequency: 1})
+				fd.Tokens = append(fd.Tokens, &storage.TokenDefinition{Value: field.Tokens.Entries[j].Value(field.Tokens.Strings), Frequency: 1})
 			}
 			docs = append(docs, &storage.Document{Id: s.DocumentsIds[i], Fields: []*storage.FieldDefinition{fd}})
 		}
@@ -228,7 +228,7 @@ func TestRegression_MergeAverageLengthNotNaN(t *testing.T) {
 	defer a.Close()
 	defer b.Close()
 	out := filepath.Join(dir, "m.seg")
-	if err := (&storage.Merger{TempDir: t.TempDir()}).Merge(out, a, b); err != nil {
+	if err := (&storage.Merger{}).Merge(out, a, b); err != nil {
 		t.Fatal(err)
 	}
 	var m storage.Storage
@@ -245,7 +245,7 @@ func TestRegression_MergeAverageLengthNotNaN(t *testing.T) {
 // nothing else.
 func TestRegression_MergeCleansLeftoverTempFiles(t *testing.T) {
 	dir := t.TempDir()
-	w := &textiplex.Writer{Directory: dir, TemporaryDirectory: t.TempDir()}
+	w := &textiplex.Writer{Directory: dir}
 	for i := range 2 {
 		if err := w.Batch(mkBatch(manyDocs(fmt.Sprintf("s%d", i), 10, "alpha")...)); err != nil {
 			t.Fatal(err)

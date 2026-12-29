@@ -52,17 +52,12 @@ func main() {
 		{uuid.New(), "Ada Lovelace", "UK", 36},
 	}
 
-	// 1. Two directories: the index, and one for the scratch files of merges
+	// 1. The directory of the index
 	index, err := os.MkdirTemp("", "index")
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(index)
-	scratch, err := os.MkdirTemp("", "scratch")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer os.RemoveAll(scratch)
 
 	// 2. Describe every document as a set of fields
 	tokens := pool.New[storage.TokenDefinition](1024)
@@ -78,7 +73,7 @@ func main() {
 	}
 
 	// 3. Write the batch as a segment, and merge the segments into one
-	writer := textiplex.Writer{Directory: index, TemporaryDirectory: scratch}
+	writer := textiplex.Writer{Directory: index}
 	if err := writer.Batch(batch); err != nil {
 		log.Fatal(err)
 	}
@@ -124,8 +119,8 @@ func main() {
 
 <h2 id="what-each-step-does">What each step does</h2>
 
-<h3 id="1-two-directories">1. Two directories</h3>
-<p>An index lives in a directory of its own. The other one holds scratch files while segments are merged. Both have to exist: the <code>Writer</code> does not create them. Here they are temporary; in a real program the first one is where your index stays.</p>
+<h3 id="1-a-directory">1. A directory</h3>
+<p>An index lives in a directory of its own. It has to exist: the <code>Writer</code> does not create it. Here it is a temporary one; in a real program it is where your index stays.</p>
 
 <h3 id="2-documents-are-sets-of-fields">2. Documents are sets of fields</h3>
 <p>textiplex does not take structs or JSON. You describe a document field by field, choosing for each one how it can be searched:</p>

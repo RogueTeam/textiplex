@@ -157,7 +157,7 @@ func Forum(in []byte) iter.Seq[*tokenizer.Token] {
 <li><strong>Set <code>Offset</code></strong> to where the word starts in the input, if you want to <a href="../recipes/highlight.html">highlight</a>. Phrases do not need it.</li>
 <li><strong>Return nothing</strong> if the value is not valid, like a date that does not exist. In a query, the condition <a href="../searching/query-language.html#empty">disappears</a>.</li>
 <li><strong>Be deterministic.</strong> The same value has to give the same terms today and in a year.</li>
-<li>Terms over 128 bytes are cut, and empty ones are ignored.</li>
+<li>Empty terms are ignored.</li>
 </ul>
 <p>If you think it would be useful for everybody, <a href="../extending/new-tokenizer.html">add it to textiplex</a>.</p>
 </main>

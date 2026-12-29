@@ -655,14 +655,14 @@ func TestBM25WithDamagedTables(t *testing.T) {
 			f.DocumentLengths = append(slices.Clone(f.DocumentLengths[:docCount-missing]), make([]storage.DocumentLengthEntry, missing+1)...)
 		}
 		for name, damage := range map[string]func(f *storage.Field){
-			"frequencies": func(f *storage.Field) { f.Tokens[0].FrequencyCount -= uint64(missing) },
+			"frequencies": func(f *storage.Field) { f.Tokens.Entries[0].FrequencyCount -= uint32(missing) },
 			"lengths":     withoutLengths,
 			"frequencies, sparse lengths": func(f *storage.Field) {
-				f.Tokens[0].FrequencyCount -= uint64(missing)
+				f.Tokens.Entries[0].FrequencyCount -= uint32(missing)
 				f.DocumentLengths = append(slices.Clone(f.DocumentLengths), storage.DocumentLengthEntry{Index: docCount})
 			},
 			"lengths, sparse frequencies": func(f *storage.Field) {
-				f.Tokens[0].FrequencyCount--
+				f.Tokens.Entries[0].FrequencyCount--
 				withoutLengths(f)
 			},
 		} {
@@ -675,7 +675,7 @@ func TestBM25WithDamagedTables(t *testing.T) {
 				}
 				loaded := testsuite.RoundTrip(t, &s)
 				f := loaded.Fields.Map[field]
-				f.Tokens = slices.Clone(f.Tokens) // the file is read only
+				f.Tokens.Entries = slices.Clone(f.Tokens.Entries) // the file is read only
 				damage(f)
 
 				assertions.NotPanics(func() {

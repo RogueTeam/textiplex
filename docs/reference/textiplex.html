@@ -24,7 +24,8 @@
 type Writer struct {
 	// Maximum number of concurrent workers for merge
 	// Zero or negative means DefaultMaxWorkers.
-	MaxWorkers         int
+	MaxWorkers int
+	// Deprecated: merges do not use temporary files anymore. It is ignored.
 	TemporaryDirectory string
 	Directory          string
 	// When set, Merge runs storage.Verify on both inputs of every merge before

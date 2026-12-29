@@ -19,7 +19,7 @@ var (
 	// error caused by the file's contents wraps it.
 	ErrCorrupt = errors.New("storage: corrupt index")
 	// The file was written by a newer version of textiplex, or by one from before
-	// VersionV4, whose document ids were not UUIDs.
+	// VersionV5.
 	ErrUnsupportedVersion = errors.New("storage: unsupported index version")
 	// The file's contents do not match the checksum in its footer.
 	ErrChecksum = fmt.Errorf("%w: checksum mismatch", ErrCorrupt)

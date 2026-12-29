@@ -1,45 +1,39 @@
 package testsuite
 
 import (
-	"bytes"
 	"slices"
-	"strings"
 
 	"github.com/RogueTeam/textiplex/v2/levenshtein"
 	"github.com/RogueTeam/textiplex/v2/storage"
-	"github.com/tidwall/btree/v2"
 )
 
-// MakeTokenTree builds a byte-sorted token BTree like the one Storage produces,
-// using the same TokenLessFunc and NoLocks options as production. Duplicate
-// terms collapse into a single key.
-func MakeTokenTree(terms ...string) storage.Tokens {
-	tree := btree.NewTableOptions[storage.Token](
-		btree.TableOptions[storage.Token]{
-			Compare: func(a, b storage.Token) int { return bytes.Compare(a.Value.Bytes(), b.Value.Bytes()) },
-		},
-	)
-
-	for _, term := range terms {
-		tree.Set(storage.Token{Value: storage.RawValueFrom(term)})
+// MakeTokens builds the tokens of a field from their values, as Storage does.
+// Repeated ones collapse into one.
+func MakeTokens(values ...string) (tokens storage.Tokens) {
+	for _, value := range slices.Compact(slices.Sorted(slices.Values(values))) {
+		tokens.Entries = append(tokens.Entries, storage.Token{
+			ValueOffset: uint64(len(tokens.Strings)),
+			ValueSize:   uint32(len(value)),
+		})
+		tokens.Strings = append(tokens.Strings, value...)
 	}
-
-	return slices.Collect(tree.All())
+	return tokens
 }
 
-// CollectLevenshteinMatches builds a token tree from terms, runs the automaton
-// for keyword/k/m and returns the matched values as strings, in the order the
-// automaton yielded them. Values are copied out since Matches aliases tree keys.
+// CollectLevenshteinMatches builds tokens from terms, runs the automaton for
+// keyword/k/m and returns the matched values, in the order the automaton yielded
+// them.
 // It returns nil when levenshtein.New rejects the parameters.
 func CollectLevenshteinMatches(k, m int, keyword string, terms ...string) []string {
-	automata := levenshtein.New(k, m, []byte(keyword), MakeTokenTree(terms...))
+	tokens := MakeTokens(terms...)
+	automata := levenshtein.New(k, m, []byte(keyword), tokens)
 	if automata == nil {
 		return nil
 	}
 
 	out := make([]string, 0)
 	for token := range automata.Matches() {
-		out = append(out, strings.Clone(token.Value.UnsafeString()))
+		out = append(out, string(token.Value(tokens.Strings)))
 	}
 	return out
 }

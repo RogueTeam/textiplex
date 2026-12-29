@@ -16,13 +16,23 @@
 <p class="lead"><a href="../reference/file-format.html">File format</a> says what is in each byte. This page is about why, and about what you must not break when touching it.</p>
 
 <h2 id="fixed" data-index="fixed-size records">Why records have a fixed size</h2>
-<p>A term takes 160 bytes in the file, and most of them are zeros: words are short and the space for them is 128 bytes. It looks like a waste. In exchange:</p>
 <ul>
 <li>The table of terms <strong>is</strong> a <code>[]storage.Token</code>. Opening an index makes a few slices, and does not read the terms.</li>
 <li>Finding a term is a binary search over the file. There is no other structure to build or to keep in memory.</li>
 <li>Merging two tables is walking them at the same time.</li>
 </ul>
-<p>An earlier version had records of variable size and a tree in memory. It ran out of memory with 5% of Wikipedia. The zeros are nothing for a filesystem that <a href="../operating/memory.html#compression">compresses</a>.</p>
+<p>An earlier version had records of variable size and a tree in memory. It ran out of memory with 5% of Wikipedia.</p>
+
+<h2 id="strings" data-index="Strings, inside; values of the terms, inside">Why values are apart</h2>
+<p>Words have any length, and records cannot. Until v2.1 every term had space for 128 bytes. Most of them were zeros, and a longer value had to be cut.</p>
+<p>Now a term says where its value is in <code>Storage.Strings</code> and how many bytes it has. It takes 32 bytes, two of them in each line of the cache of the processor, and the value takes what it takes.</p>
+<ul>
+<li><strong>They are sorted.</strong> The terms of a field go forward through the strings, so a range, a merge or a fuzzy term reads memory in order.</li>
+<li><strong>Each value is only once.</strong> A word that is in the title and in the body is stored once, and both terms point to it.</li>
+<li><strong>They are at the end of the file.</strong> Bytes do not need to be aligned, and what goes before them does.</li>
+</ul>
+<p>It has a price too. A binary search looks at the term and then at its value, which are two places instead of one. The table is five times smaller, so more of it is in the cache.</p>
+<p>Nobody but <code>Token.Value</code> turns the two numbers into bytes, and it checks that they fit.</p>
 
 <h2 id="ids" data-index="document ids, inside">Why ids are UUIDs</h2>
 <p><code>uuid.UUID</code> is an array of 16 bytes, so the table of ids is a <code>[]uuid.UUID</code>: the type of the standard library, over the file, without anything in between. A result of a search is one of its elements. It is given by value, so it costs no memory and nobody can change the index through it.</p>
@@ -39,13 +49,13 @@
 <ul>
 <li><strong>A record can only have numbers and arrays.</strong> No pointers, slices or strings.</li>
 <li><strong>Its padding has to be explicit</strong>, with <code>_</code> fields, so that no byte of the memory of the program ends up in the file.</li>
-<li><strong>Every table has to start aligned to its largest number.</strong> All the regions before the posting lists are multiples of 8 bytes. If you add one that is not, the next one starts where a <code>uint64</code> should not.</li>
+<li><strong>Every table has to start aligned to its largest number.</strong> All the regions before the posting lists are multiples of 8 bytes. The bitmaps and the strings are not, so they go last. If you add one that is not, the next one starts where a <code>uint64</code> should not.</li>
 <li><strong>The order of the bytes is the one of the machine.</strong> The magic number does not match in the other one, and the file is rejected.</li>
 </ul>
 
 <h2 id="load" data-index="Load, inside; madvise">What Load does</h2>
 <p>It maps the file, checks the header and the footer, and makes the slices. It goes through the fields, which are a few, and adds up the lengths of the posting lists to compare them with the header. This last loop touches 16 bytes per term, and it is most of the time that opening takes. <strong>Nothing else here can read the data.</strong> Opening an index of 70 GB has to be immediate.</p>
-<p>What it does not check is checked when it is used: <code>FrequenciesOf</code>, <code>PositionsOf</code> and <code>PostingLists.Bitmap</code> compare their limits and return nothing if they do not fit. <a href="scoring.html#damaged">Ranking</a> has its own way. That is what makes a damaged file lose results instead of stopping the program.</p>
+<p>What it does not check is checked when it is used: <code>Token.Value</code>, <code>FrequenciesOf</code>, <code>PositionsOf</code> and <code>PostingLists.Bitmap</code> compare their limits and return nothing if they do not fit. <a href="scoring.html#damaged">Ranking</a> has its own way. That is what makes a damaged file lose results instead of stopping the program.</p>
 <p><code>madvise</code> asks for huge pages and for reading ahead. They are only suggestions, and it is not an error if the system says no.</p>
 <p><strong>Never trust a number of the file.</strong> Before using a count, an index or an offset, compare it with the length of the slice.</p>
 
@@ -94,12 +104,12 @@
 <p><code>FieldsTable</code> has a map by hash, and <code>SortedFields</code>, the hashes in order. The order matters for one reason: a word without a field adds points in each field, and adding floats in another order gives another result in the last bit. With a fixed order, the same query always gives the same scores.</p>
 
 <h2 id="verify" data-index="Verify, inside">Verify</h2>
-<p><code>Verify</code> is where every rule of the format is written down as code. It goes through the complete file and checks what <code>Load</code> assumes: that terms are sorted, that lists and frequencies have the same documents, that everything is where it says. <strong>When you add a rule to the format, add it there</strong>, and it will be checked in all the tests that call it.</p>
+<p><code>Verify</code> is where every rule of the format is written down as code. It goes through the complete file and checks what <code>Load</code> assumes: that terms are sorted and have their values in the strings, that lists and frequencies have the same documents, that everything is where it says. <strong>When you add a rule to the format, add it there</strong>, and it will be checked in all the tests that call it.</p>
 
 <h2 id="versions" data-index="file version, policy">Versions</h2>
 <ul>
 <li><strong>Any change of the format is a new version</strong>, no matter how small. Before v1.9.0 it changed several times and the number did not, so those files looked like damaged ones, and nobody could tell why. It should not happen again.</li>
-<li><strong>A version that was released is always read</strong>, from 4 on. <code>mapTables</code> knows all of them. The ones before it had text as ids, which cannot become a UUID, so 4 is a new start.</li>
+<li><strong>A version that was released is always read</strong>, from 5 on. <code>mapTables</code> knows all of them. The ones before it had the values inside of the terms, which cannot be mapped as they are now, so 5 is a new start.</li>
 <li><strong>A new version is only written when the file uses what it adds.</strong> So updating textiplex does not force anybody to write files that the previous one cannot read.</li>
 <li><strong>An unknown version is an error</strong>, never an attempt.</li>
 </ul>

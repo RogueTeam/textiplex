@@ -69,8 +69,7 @@ func benchmarkHeavyWriter(b *testing.B, textField textFieldFunc) {
 	b.StopTimer()
 
 	var writer = textiplex.Writer{
-		TemporaryDirectory: testsuite.TempDirectory(b, "temp-*"),
-		Directory:          testsuite.TempDirectory(b, "segments-*"),
+		Directory: testsuite.TempDirectory(b, "segments-*"),
 	}
 
 	b.ResetTimer()

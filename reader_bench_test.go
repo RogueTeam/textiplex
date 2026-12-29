@@ -25,7 +25,7 @@ func BenchmarkReaderQueryString(b *testing.B) {
 	const docCount = 5_000
 	words := []string{"fox", "dog", "quick", "lazy", "brown", "jumps", "over", "river", "stone", "light"}
 
-	w := textiplex.Writer{TemporaryDirectory: b.TempDir(), Directory: b.TempDir()}
+	w := textiplex.Writer{Directory: b.TempDir()}
 	tokenPool := pool.New[storage.TokenDefinition](1024)
 	fieldPool := pool.New[storage.FieldDefinition](1024)
 	batch := fields.NewBatch(docCount)

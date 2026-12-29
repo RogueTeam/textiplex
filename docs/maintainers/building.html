@@ -85,7 +85,6 @@ cursors      2    3    6        where each group ended: subtract, and it is the 
 <li>Documents arrive in order, so <strong>every list ends up sorted by document</strong> without sorting anything. If the last entry of a list is of the same document, the term is repeated, and their frequencies are added.</li>
 <li>The same goes for the lengths.</li>
 <li><code>Size</code> grows with everything that will be written, so at the end it is exactly the size of the file. A test checks it.</li>
-<li>Terms are cut to 128 bytes here. Fields with positions <a href="#terms-positions">cut them before</a>, because after that two of them could become the same one.</li>
 </ul>
 
 <h3 id="layout">Second pass: lay out</h3>
@@ -94,10 +93,13 @@ cursors      2    3    6        where each group ended: subtract, and it is the 
 <li>The numbers of the documents of the term become a bitmap, and the bitmap, bytes. The bitmap is always the same one, reused.</li>
 <li>Its frequencies are copied to the table of the storage, and the list is dropped.</li>
 <li>If the field has positions, they are copied in the same order.</li>
-<li>The term gets its record, with where its frequencies and its posting list are.</li>
+<li>The term gets its record, with where its frequencies and its posting list are. Its value is added to <code>values</code>, which has the ones of each field after the ones of the previous.</li>
 </ol>
 <p>At the end of a field its tree is dropped too. So the memory of this pass is the tables that grow plus the accumulators that shrink, and not twice the total.</p>
 <p>Fields are visited in the order of a Go map, which changes each time. It does not matter: a field says where its things are. That is why two builds of the same documents give files with the same content in another order.</p>
+
+<h3 id="strings" data-index="strings, building">Strings</h3>
+<p>When all the fields are there, <code>values</code> has everything, but field by field and with repetitions. The last loop goes through all of them at the same time, <a href="merging.html#strings">as a merge does</a>, and copies each value once to <code>Strings</code>. Every term changes the place that it had in <code>values</code> for the new one, so there is no other list to make.</p>
 
 <h3 id="positions" data-index="positions, building">Positions</h3>
 <p>A document has its positions grouped by term, in the order of its terms. The second pass visits the terms in that same order. So for each document it is enough to remember how many positions it has already given, in <code>PositionsSource.Stored</code>: the ones of the next term are the ones that follow. This is why these fields have to be sorted and without repetitions, and <code>BuildFrom</code> checks it before starting.</p>

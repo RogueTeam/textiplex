@@ -149,9 +149,9 @@ fmt.Println(ctx.Bitmap.GetCardinality(), "documents match")
 <h3 id="values" data-index="terms, listing them; vocabulary">Values of a field</h3>
 <p>The terms of a field are in order, each one with how many documents have it:</p>
 <pre data-example="vocabulary">genres := reader.Storage.Fields.Map[xxh3.HashString("genre")]
-for i := range genres.Tokens {
-	genre := &amp;genres.Tokens[i]
-	fmt.Printf("%s %d\n", genre.Value.Bytes(), genre.FrequencyCount)
+for i := range genres.Tokens.Entries {
+	genre := &amp;genres.Tokens.Entries[i]
+	fmt.Printf("%s %d\n", genre.Value(genres.Tokens.Strings), genre.FrequencyCount)
 }
 // END</pre>
 <pre data-output="vocabulary">cookbook 1
@@ -166,11 +166,11 @@ reader.Searcher.FilterDocuments(&amp;ctx, queries)
 
 var bitmap roaring.Bitmap
 genres := reader.Storage.Fields.Map[xxh3.HashString("genre")]
-for i := range genres.Tokens {
-	genre := &amp;genres.Tokens[i]
+for i := range genres.Tokens.Entries {
+	genre := &amp;genres.Tokens.Entries[i]
 	reader.Storage.PostingLists.Bitmap(int64(genre.PostingListIndex), &amp;bitmap)
 	if count := ctx.Bitmap.AndCardinality(&amp;bitmap); count &gt; 0 {
-		fmt.Printf("%s (%d)\n", genre.Value.Bytes(), count)
+		fmt.Printf("%s (%d)\n", genre.Value(genres.Tokens.Strings), count)
 	}
 }
 // END</pre>

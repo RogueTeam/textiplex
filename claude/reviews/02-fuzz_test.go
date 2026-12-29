@@ -87,9 +87,9 @@ func exerciseIndex(t *testing.T, dir string, good *storage.Storage) {
 	defer s.Close()
 	_ = s.Verify()
 	for _, field := range s.Fields.Map {
-		for i := range field.Tokens {
-			for j := range s.FrequenciesOf(&field.Tokens[i]) {
-				s.PositionsOf(&field.Tokens[i], j)
+		for i := range field.Tokens.Entries {
+			for j := range s.FrequenciesOf(&field.Tokens.Entries[i]) {
+				s.PositionsOf(&field.Tokens.Entries[i], j)
 			}
 		}
 	}
@@ -116,8 +116,8 @@ func exerciseIndex(t *testing.T, dir string, good *storage.Storage) {
 	}
 
 	out := t.TempDir()
-	_ = (&storage.Merger{TempDir: out}).Merge(filepath.Join(out, "m1.seg"), &s, good)
-	_ = (&storage.Merger{TempDir: out}).Merge(filepath.Join(out, "m2.seg"), good, &s)
+	_ = (&storage.Merger{}).Merge(filepath.Join(out, "m1.seg"), &s, good)
+	_ = (&storage.Merger{}).Merge(filepath.Join(out, "m2.seg"), good, &s)
 	_ = s.SaveTo(filepath.Join(out, "resaved.seg"))
 }
 

@@ -245,9 +245,9 @@ func Example_vocabulary() {
 	defer reader.Close()
 	// START
 	genres := reader.Storage.Fields.Map[xxh3.HashString("genre")]
-	for i := range genres.Tokens {
-		genre := &genres.Tokens[i]
-		fmt.Printf("%s %d\n", genre.Value.Bytes(), genre.FrequencyCount)
+	for i := range genres.Tokens.Entries {
+		genre := &genres.Tokens.Entries[i]
+		fmt.Printf("%s %d\n", genre.Value(genres.Tokens.Strings), genre.FrequencyCount)
 	}
 	// END
 	// Output:
@@ -353,11 +353,11 @@ func Example_facets() {
 
 	var bitmap roaring.Bitmap
 	genres := reader.Storage.Fields.Map[xxh3.HashString("genre")]
-	for i := range genres.Tokens {
-		genre := &genres.Tokens[i]
+	for i := range genres.Tokens.Entries {
+		genre := &genres.Tokens.Entries[i]
 		reader.Storage.PostingLists.Bitmap(int64(genre.PostingListIndex), &bitmap)
 		if count := ctx.Bitmap.AndCardinality(&bitmap); count > 0 {
-			fmt.Printf("%s (%d)\n", genre.Value.Bytes(), count)
+			fmt.Printf("%s (%d)\n", genre.Value(genres.Tokens.Strings), count)
 		}
 	}
 	// END

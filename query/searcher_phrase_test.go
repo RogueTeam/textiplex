@@ -83,7 +83,7 @@ func TestPhraseScoreMatchesDefinition(t *testing.T) {
 		for i := range phrase {
 			phrase[i] = fmt.Sprintf("w%d", r.IntN(5))
 			token, _ := stats.Tokens.GetString(phrase[i])
-			idf += float64(query.InverseDocumentFrequency(uint64(len(stats.DocumentLengths)), token.FrequencyCount))
+			idf += float64(query.InverseDocumentFrequency(uint64(len(stats.DocumentLengths)), uint64(token.FrequencyCount)))
 		}
 		_, with := testsuite.RunQuery([]*query.SimpleQuery{phraseQuery(field, true, phrase...)}, s)
 		_, without := testsuite.RunQuery([]*query.SimpleQuery{phraseQuery(field, false, phrase...)}, s)

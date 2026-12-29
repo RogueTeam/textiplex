@@ -98,8 +98,8 @@ for {
 <h2 id="clean" data-index="HTML, indexing">Clean the text first</h2>
 <p>The tokenizers know about letters and digits, not about formats. From <code>&lt;p class="note"&gt;Hello&lt;/p&gt;</code> they return <code>p</code>, <code>class</code>, <code>note</code>, <code>hello</code> and <code>p</code> again. Take the text out of HTML, Markdown or PDF before indexing it.</p>
 
-<h2 id="long" data-index="long tokens; 128 bytes, limit of">Very long words</h2>
-<p>A token has room for 128 bytes. A longer one is cut, so it is only found by its first 128 bytes. In natural language no word is that long. It happens with encoded data and long links, which are better left out of the text.</p>
+<h2 id="long" data-index="long tokens; encoded data">Very long words</h2>
+<p>A token can have any length, and it is stored complete. In natural language that is nothing. But an image encoded inside of a text is a word of a million letters that nobody will search, and it takes that much in the index. Leave encoded data out of the text.</p>
 
 <h2 id="several">Several texts</h2>
 <p>If you search titles and bodies, index them as two fields and not as one text. Then you can give each of them <a href="../searching/ranking.html#boosts">its own weight</a>, as in <code>title:york;3 body:york</code>, and a word in a short title counts for more by itself.</p>

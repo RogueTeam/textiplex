@@ -24,7 +24,6 @@
 <li><strong><code>AllField</code>.</strong> If it is set, a word without a field is only looked for there.</li>
 <li><strong>A date.</strong> <code>added:2024-01-10</code> is midnight. <a href="../indexing/dates.html#queries">A day is a range</a>.</li>
 <li><strong>A number followed by letters.</strong> <code>48h</code> and <code>2fa</code> <a href="../searching/query-language.html#quotes">need quotes</a>.</li>
-<li><strong>A value of more than 128 bytes.</strong> Only <a href="../indexing/keywords.html#long">its beginning</a> finds it.</li>
 <li><strong>Only conditions with <code>-</code>.</strong> They need <a href="../searching/query-language.html#conditions">something to take documents from</a>.</li>
 <li><strong>The index.</strong> Did you open the new one? <code>len(reader.Storage.DocumentsIds)</code> says how many documents it has.</li>
 </ol>
@@ -92,7 +91,7 @@
 </tr>
 <tr>
 <td><code>storage: unsupported index version</code></td>
-<td>It was written by <a href="reliability.html#versions">a newer release, or by one from before v2.1</a></td>
+<td>It was written by <a href="reliability.html#versions">a newer release, or by one from before v2.2</a></td>
 </tr>
 <tr>
 <td><code>positions do not match the tokens of the field</code></td>

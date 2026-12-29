@@ -14,7 +14,7 @@ import (
 func TestMatchesOnRejectedParametersYieldsNothing(t *testing.T) {
 	assertions := assert.New(t)
 
-	tokens := testsuite.MakeTokenTree("aaaa", "aaab", strings.Repeat("a", levenshtein.MaxLevenshteinLength))
+	tokens := testsuite.MakeTokens("aaaa", "aaab", strings.Repeat("a", levenshtein.MaxLevenshteinLength))
 	for name, automata := range map[string]*levenshtein.Levenshtein{
 		"keyword at max length": levenshtein.New(1, levenshtein.DefaultM, []byte(strings.Repeat("a", levenshtein.MaxLevenshteinLength)), tokens),
 		"k above 3":             levenshtein.New(4, levenshtein.DefaultM, []byte("aaaa"), tokens),

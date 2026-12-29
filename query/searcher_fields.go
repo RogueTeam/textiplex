@@ -31,12 +31,12 @@ func (s *Searcher) FieldScore(ctx *QueryContext, fieldHash uint64) {
 		pending = ctx.Bitmap.Clone()
 
 		var retrievalBitmap roaring.Bitmap
-		for tokenIdx := range field.Tokens {
+		for tokenIdx := range field.Tokens.Entries {
 			if pending.IsEmpty() {
 				break
 			}
 
-			token := &field.Tokens[tokenIdx]
+			token := &field.Tokens.Entries[tokenIdx]
 
 			s.Storage.PostingLists.Bitmap(int64(token.PostingListIndex), &retrievalBitmap)
 

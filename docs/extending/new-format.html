@@ -31,20 +31,20 @@
 <li><strong>Their size has to be known before writing them.</strong> A merge writes several regions at the same time, each one in its place.</li>
 <li><strong>It costs nothing to who does not use it.</strong> Not a byte in the file, and not an allocation in memory.</li>
 </ul>
-<p>Then write down how much it takes, before writing code. For positions it was 8 bytes for each word of the text, and 16 for each 64 token frequencies. The index of a text becomes from 1.6 to 3 times as large. That number is what made them optional.</p>
+<p>Then write down how much it takes, before writing code. For positions it was 8 bytes for each word of the text, and 16 for each 64 token frequencies. The index of a text becomes two or three times as large. That number is what made them optional.</p>
 
 <h2 id="version">3. The version</h2>
 <p>Any change, however small, needs a new number. The format changed several times before v1.9.0 without one, and those files could not be told from a damaged one.</p>
 <p>In <code>storage/headers.go</code>, a constant after <a href="../reference/storage.html#file">the last one</a>, with what it adds:</p>
 <pre data-lang="go">// Adds this, which goes there.
-const VersionV5 uint16 = 5
-const CurrentVersion = VersionV5</pre>
+const VersionV6 uint16 = 6
+const CurrentVersion = VersionV6</pre>
 <p><strong>It is only written when the file has something of it.</strong> In <code>save</code>, and the same in <code>Merge</code>:</p>
-<pre data-lang="go">header := Header{Magic: MagicNumber, Version: VersionV4 /* ... */}
+<pre data-lang="go">header := Header{Magic: MagicNumber, Version: VersionV5 /* ... */}
 if len(s.NewTable) &gt; 0 {
-	header.Version = VersionV5
+	header.Version = VersionV6
 }</pre>
-<p>A file without the new part is still one of version 4, byte for byte. Whoever updates textiplex and does not use the new thing can go back at any time. Whoever does use it gets <code>ErrUnsupportedVersion</code> in the old one, which is a clear error, and not wrong results.</p>
+<p>A file without the new part is still one of version 5, byte for byte. Whoever updates textiplex and does not use the new thing can go back at any time. Whoever does use it gets <code>ErrUnsupportedVersion</code> in the old one, which is a clear error, and not wrong results.</p>
 
 <h2 id="read">4. Read it</h2>
 <p>In <code>mapTables</code>, at its place in the file. The positions are there if the header says that there are any:</p>
@@ -56,8 +56,8 @@ if len(s.NewTable) &gt; 0 {
 }</pre>
 <ul>
 <li><code>mapSlice</code> checks that the table fits in what is left of the file.</li>
-<li><strong>The header cannot grow.</strong> The one of version 4 is followed by the ids. A new number goes right after it, and it is read with <code>mapSlice</code> too, only if <code>header.Version &gt;= VersionV5</code>.</li>
-<li><code>&gt;=</code>, and not <code>==</code>. Version 6 will have it as well.</li>
+<li><strong>The header cannot grow.</strong> The one of version 5 is followed by the ids. A new number goes right after it, and it is read with <code>mapSlice</code> too, only if <code>header.Version &gt;= VersionV6</code>.</li>
+<li><code>&gt;=</code>, and not <code>==</code>. Version 7 will have it as well.</li>
 <li><strong>Do not go through its content.</strong> Opening an index does not read it.</li>
 </ul>
 

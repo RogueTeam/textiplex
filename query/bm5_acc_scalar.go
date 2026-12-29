@@ -23,7 +23,7 @@ func (s *Searcher) ScalarAccumulateBM25(ctx *QueryContext, state *ClauseState, s
 	for _, token := range state.Tokens {
 		docLengths := state.Field.DocumentLengths
 
-		idf := InverseDocumentFrequency(uint64(len(state.Field.DocumentLengths)), token.FrequencyCount)
+		idf := InverseDocumentFrequency(uint64(len(state.Field.DocumentLengths)), uint64(token.FrequencyCount))
 		freqs := s.Storage.FrequenciesOf(token)
 		freqDense := len(freqs) == len(s.Storage.DocumentsIds)
 

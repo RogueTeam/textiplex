@@ -1,29 +1,21 @@
 package storage
 
 import (
-	"bytes"
 	"unsafe"
 	"uuid"
-
-	"github.com/zeebo/xxh3"
 )
-
-const MaxPostingListHeaders = 5_000_000
-
-func MaxPostingListHeadersBatch(l int) (n int) {
-	return min(MaxPostingListHeaders, l)
-}
 
 const MagicNumber uint64 = 0x7E7127E9
 
-// First version whose document ids are UUIDs. The files of textiplex v2.0 and older,
-// which have a 0, a 1 or a 2 here, had text of up to 128 bytes instead. A text does
-// not say which UUID it is, so those files cannot be read anymore.
-const VersionV4 uint16 = 4
+// First version that keeps the values of the tokens in Storage.Strings. The files of
+// textiplex v2.1 and older, which have up to a 4 here, had every value inside of its
+// Token, in 128 bytes. Tokens are used as they are in the file, so those cannot be
+// read anymore.
+const VersionV5 uint16 = 5
 
-// Newest version SaveTo and Merge write. Load accepts every version from VersionV4
+// Newest version SaveTo and Merge write. Load accepts every version from VersionV5
 // up to this one.
-const CurrentVersion = VersionV4
+const CurrentVersion = VersionV5
 
 // Marks the end of a complete file. A file without it was truncated or never
 // finished writing.
@@ -52,6 +44,8 @@ type Header struct {
 	TotalTokenFrequencies     uint64
 	// Without any, the file does not have their three tables
 	TotalPositions uint64
+	// Bytes of Storage.Strings
+	TotalStringsSize uint64
 }
 
 const FieldHeaderSize = unsafe.Sizeof(FieldHeader{})
@@ -132,53 +126,32 @@ func (s TokenFrequencies) BinarySearch(docIdx uint32) (i int, found bool) {
 
 const TokenSize = unsafe.Sizeof(Token{})
 
-const MaxRawValueSize = 128
+// Largest value of a token: its size is a uint32. BuildFrom cuts the longer ones.
+const MaxTokenSize = 1<<32 - 1
 
-type RawValue struct {
-	Size uint64
-	Data [MaxRawValueSize]byte
-}
-
-func CompareTokens(a, b Token) (cmp int) {
-	return bytes.Compare(a.Value.Bytes(), b.Value.Bytes())
-}
-
-// RawValueFrom copies b into a RawValue. Only the first MaxRawValueSize bytes
-// fit; Size keeps the original length so a longer value can be detected with
-// Truncated.
-func RawValueFrom[T ~string | ~[]byte](b T) (v RawValue) {
-	copy(v.Data[:], b)
-	v.Size = uint64(len(b))
-	return v
-}
-
-// Truncated reports whether the value was longer than MaxRawValueSize and so
-// lost bytes when it was stored.
-func (v *RawValue) Truncated() bool {
-	return v.Size > MaxRawValueSize
-}
-
-func (v *RawValue) Bytes() (b []byte) {
-	return v.Data[:min(MaxRawValueSize, v.Size)]
-}
-
-func (v *RawValue) Hash() (hash uint64) {
-	return xxh3.Hash(v.Data[:min(MaxRawValueSize, v.Size)])
-}
-
-func (v *RawValue) UnsafeString() (s string) {
-	return unsafe.String(&v.Data[0], min(MaxRawValueSize, v.Size))
-}
-
+// Token is a value that some documents have in a field. The value itself is in
+// Storage.Strings, where two fields that have the same one share it.
 type Token struct {
+	// Where its value starts in Storage.Strings, and how many bytes it has. See Value
+	ValueOffset uint64
+	ValueSize   uint32
 	// Document frequency of the token in all documents
-	FrequencyCount uint64
+	FrequencyCount uint32
 	// Posting list of the documents for this token
 	PostingListIndex uint64
 	// Token frequencies per document
 	FrequenciesIndex uint64
-	// Actual content of the token
-	Value RawValue
+}
+
+// Value returns the value of the token. strings are the ones of its storage. The
+// value is a part of them: do not modify it, nor use it after the storage is closed.
+// It is empty if it lies outside of the strings (a damaged file).
+func (t *Token) Value(strings []byte) (value []byte) {
+	end := t.ValueOffset + uint64(t.ValueSize)
+	if end < t.ValueOffset || end > uint64(len(strings)) {
+		return nil
+	}
+	return strings[t.ValueOffset:end:end]
 }
 
 const DocumentLengthEntrySize = unsafe.Sizeof(DocumentLengthEntry{})

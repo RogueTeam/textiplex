@@ -89,7 +89,7 @@ true true</pre>
 <p>There is nothing to repair. Go back to a copy, or index the documents again.</p>
 
 <h2 id="versions" data-index="file version; downgrading; ErrUnsupportedVersion">Versions of the file</h2>
-<p>textiplex opens the indexes written by v2.1 or newer. The ones from before have <a href="../start/install.html#from-v2-0">text as ids</a>, and they have to be made again: opening one returns <code>storage.ErrUnsupportedVersion</code>.</p>
+<p>textiplex opens the indexes written by v2.2 or newer. The ones from before store <a href="../start/install.html#from-v2-1">the terms in another way</a>, and they have to be made again: opening one returns <code>storage.ErrUnsupportedVersion</code>.</p>
 <p>It works in the other direction too. An older release does not open a file of a newer version, and says so with the same error. If you may have to go back, keep a copy of the index that the old release wrote.</p>
 <p><a href="../reference/file-format.html#versions">File format</a> has what is in each version, and which release wrote it.</p>
 <p>A file can be used in any machine with the same order of bytes. Today they are practically all little-endian, and <code>amd64</code> and <code>arm64</code> can share files.</p>

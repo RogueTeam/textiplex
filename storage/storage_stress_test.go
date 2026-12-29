@@ -59,7 +59,7 @@ func TestAudit_Stress_ManySeeds(t *testing.T) {
 			t.Fatalf("seed %d Load B: %v", seed, err)
 		}
 
-		m := storage.Merger{TempDir: dir}
+		m := storage.Merger{}
 		mp := filepath.Join(dir, fmt.Sprintf("m%d.idx", seed))
 		if err := m.Merge(mp, &a, &b); err != nil {
 			t.Fatalf("seed %d Merge: %v", seed, err)

@@ -36,7 +36,8 @@ const (
 type Writer struct {
 	// Maximum number of concurrent workers for merge
 	// Zero or negative means DefaultMaxWorkers.
-	MaxWorkers         int
+	MaxWorkers int
+	// Deprecated: merges do not use temporary files anymore. It is ignored.
 	TemporaryDirectory string
 	Directory          string
 	// When set, Merge runs storage.Verify on both inputs of every merge before
@@ -246,7 +247,7 @@ func (w *Writer) mergePair(nameA, nameB string) (err error) {
 		}
 	}
 
-	var merger = storage.Merger{TempDir: w.TemporaryDirectory, NoReplace: true}
+	var merger = storage.Merger{NoReplace: true}
 	for range maxNameAttempts {
 		output, err := w.nextSegmentName()
 		if err != nil {

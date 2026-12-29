@@ -10,7 +10,6 @@ import (
 	"math/bits"
 	"os"
 	"slices"
-	"strings"
 	"unsafe"
 	"uuid"
 
@@ -21,42 +20,47 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type Tokens []Token
+// Tokens are the tokens of one field, sorted by their values.
+type Tokens struct {
+	// The ones of the storage, where the values of the tokens are
+	Strings []byte
+	Entries []Token
+}
 
 func (s *Tokens) BinarySearchString(ss string) (i int, found bool) {
-	n := len((*s))
+	n := len(s.Entries)
 	// Define cmp(x[-1], target) < 0 and cmp(x[n], target) >= 0 .
 	// Invariant: cmp(x[i - 1], target) < 0, cmp(x[j], target) >= 0.
 	i, j := 0, n
 	for i < j {
 		h := int(uint(i+j) >> 1) // avoid overflow when computing h
 		// i ≤ h < j
-		if strings.Compare((*s)[h].Value.UnsafeString(), ss) < 0 {
+		if string(s.Entries[h].Value(s.Strings)) < ss {
 			i = h + 1 // preserves cmp(x[i - 1], target) < 0
 		} else {
 			j = h // preserves cmp(x[j], target) >= 0
 		}
 	}
 	// i == j, cmp(x[i-1], target) < 0, and cmp(x[j], target) (= cmp(x[i], target)) >= 0  =>  answer is i.
-	return i, i < n && (*s)[i].Value.UnsafeString() == ss
+	return i, i < n && string(s.Entries[i].Value(s.Strings)) == ss
 }
 
 func (s *Tokens) BinarySearchBytes(b []byte) (i int, found bool) {
-	n := len((*s))
+	n := len(s.Entries)
 	// Define cmp(x[-1], target) < 0 and cmp(x[n], target) >= 0 .
 	// Invariant: cmp(x[i - 1], target) < 0, cmp(x[j], target) >= 0.
 	i, j := 0, n
 	for i < j {
 		h := int(uint(i+j) >> 1) // avoid overflow when computing h
 		// i ≤ h < j
-		if bytes.Compare((*s)[h].Value.Bytes(), b) < 0 {
+		if bytes.Compare(s.Entries[h].Value(s.Strings), b) < 0 {
 			i = h + 1 // preserves cmp(x[i - 1], target) < 0
 		} else {
 			j = h // preserves cmp(x[j], target) >= 0
 		}
 	}
 	// i == j, cmp(x[i-1], target) < 0, and cmp(x[j], target) (= cmp(x[i], target)) >= 0  =>  answer is i.
-	return i, i < n && bytes.Equal((*s)[i].Value.Bytes(), b)
+	return i, i < n && bytes.Equal(s.Entries[i].Value(s.Strings), b)
 }
 
 func (s *Tokens) GetString(ss string) (token *Token, found bool) {
@@ -65,7 +69,7 @@ func (s *Tokens) GetString(ss string) (token *Token, found bool) {
 	if !found {
 		return nil, false
 	}
-	return &(*s)[idx], true
+	return &s.Entries[idx], true
 }
 
 func (s *Tokens) GetBytes(b []byte) (token *Token, found bool) {
@@ -73,16 +77,16 @@ func (s *Tokens) GetBytes(b []byte) (token *Token, found bool) {
 	if !found {
 		return nil, false
 	}
-	return &(*s)[idx], true
+	return &s.Entries[idx], true
 }
 
 func (s *Tokens) GetBytesOrNear(b []byte) (token *Token, found bool) {
 	idx, found := s.BinarySearchBytes(b)
 
-	if !found && idx >= len(*s) {
+	if !found && idx >= len(s.Entries) {
 		return nil, false
 	}
-	return &(*s)[idx], true
+	return &s.Entries[idx], true
 }
 
 // IterBytes yields, in ascending order, every token t with lo <= t <= hi. A nil
@@ -90,7 +94,7 @@ func (s *Tokens) GetBytesOrNear(b []byte) (token *Token, found bool) {
 // bound skips the token equal to it, which can only be the first (lo) or the
 // last (hi) one yielded.
 func (s *Tokens) IterBytes(lo, hi []byte) (seq iter.Seq[*Token]) {
-	if s == nil || len(*s) == 0 {
+	if s == nil || len(s.Entries) == 0 {
 		return func(yield func(*Token) bool) {}
 	}
 
@@ -101,9 +105,9 @@ func (s *Tokens) IterBytes(lo, hi []byte) (seq iter.Seq[*Token]) {
 	}
 
 	// endIndex is the last token <= hi. When hi is not a token, BinarySearchBytes
-	// returns the position of the first token above it (len(*s) if hi is above
+	// returns the position of the first token above it (len(s.Entries) if hi is above
 	// every token), so the last token <= hi is the one before.
-	endIndex := len(*s) - 1
+	endIndex := len(s.Entries) - 1
 	if hi != nil {
 		var found bool
 		endIndex, found = s.BinarySearchBytes(hi)
@@ -114,7 +118,7 @@ func (s *Tokens) IterBytes(lo, hi []byte) (seq iter.Seq[*Token]) {
 
 	return func(yield func(*Token) bool) {
 		for i := startIndex; i <= endIndex; i++ {
-			if !yield(&(*s)[i]) {
+			if !yield(&s.Entries[i]) {
 				return
 			}
 		}
@@ -230,41 +234,25 @@ func (p *PostingLists) WriteToFile(f *os.File, dst *bufio.Writer) (n int64, err 
 
 		dst.Reset(f)
 
-		maxPlHeaders := MaxPostingListHeadersBatch(len(p.Entries))
-		var headers = make([]PostingListHeader, 0, maxPlHeaders)
-		var offset uint64
+		headersW := bufio.NewWriterSize(io.NewOffsetWriter(f, writeOffset), 1<<20)
+		var header PostingListHeader
 		for i, pl := range p.Entries {
-			headers = append(headers, PostingListHeader{
-				Offset: offset,
-				Length: uint64(len(pl.Data)),
-			})
-			offset += uint64(len(pl.Data))
-			if len(headers) >= maxPlHeaders {
-				chunk := pointers.UnsafeSliceBytes(headers)
-				nn, err := f.WriteAt(chunk, writeOffset)
-				n += int64(nn)
-				writeOffset += int64(nn)
-				if err != nil {
-					return n, fmt.Errorf("failed to write headers: %w", err)
-				}
-				headers = headers[:0]
+			header.Length = uint64(len(pl.Data))
+			nn, err := headersW.Write(pointers.UnsafeValueBytes(&header))
+			n += int64(nn)
+			if err != nil {
+				return n, fmt.Errorf("failed to write %d element header: %w", i, err)
 			}
+			header.Offset += header.Length
 
-			nn, err := dst.Write(pl.Data)
+			nn, err = dst.Write(pl.Data)
 			n += int64(nn)
 			if err != nil {
 				return n, fmt.Errorf("failed to write %d element data: %w", i, err)
 			}
 		}
-
-		if len(headers) > 0 {
-			nn, err := f.WriteAt(pointers.UnsafeSliceBytes(headers), writeOffset)
-			n += int64(nn)
-			writeOffset += int64(nn)
-			if err != nil {
-				return n, fmt.Errorf("failed to write remaining headers: %w", err)
-			}
-			headers = headers[:0]
+		if err = headersW.Flush(); err != nil {
+			return n, fmt.Errorf("failed to flush headers: %w", err)
 		}
 	}
 
@@ -412,6 +400,9 @@ type Storage struct {
 	Fields FieldsTable
 	// Id of every document, by its index
 	DocumentsIds []uuid.UUID
+	// Values of the tokens of all the fields, one right after the other: sorted, and
+	// each one only once. Token.Value takes the one of a token
+	Strings []byte
 	// Posting lists used once the caller knows which fields-tokens to query
 	PostingLists PostingLists
 	// Token frequencies
@@ -438,10 +429,10 @@ func (s *Storage) FrequenciesOf(token *Token) (freqs TokenFrequencies) {
 }
 
 func (s *Storage) frequenciesOf(token *Token) (freqs TokenFrequencies, err error) {
-	end := token.FrequenciesIndex + token.FrequencyCount
+	end := token.FrequenciesIndex + uint64(token.FrequencyCount)
 	if end < token.FrequenciesIndex || end > uint64(len(s.TokenFrequencies)) {
 		return nil, corruptf("token %q frequencies [%d, %d+%d) outside %d entries",
-			token.Value.Bytes(), token.FrequenciesIndex, token.FrequenciesIndex, token.FrequencyCount, len(s.TokenFrequencies))
+			token.Value(s.Strings), token.FrequenciesIndex, token.FrequenciesIndex, token.FrequencyCount, len(s.TokenFrequencies))
 	}
 	return s.TokenFrequencies[token.FrequenciesIndex:end:end], nil
 }
@@ -498,8 +489,7 @@ func (s *Storage) Reset() (err error) {
 // index.
 //
 // It returns ErrTooManyDocuments past the uint32 document limit. If building
-// fails the storage is left unchanged. A token longer than MaxRawValueSize is cut
-// to its first MaxRawValueSize bytes, which are the only thing that finds it.
+// fails the storage is left unchanged.
 //
 // If the storage was loaded from a file it is closed only once the new
 // storage is built, so docs may safely point into the old mapping (for
@@ -559,7 +549,7 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 		Positions []PositionsSource
 	}
 
-	var postingListsCounter, tokensFreqsCounter, positionsCounter uint64
+	var postingListsCounter, tokensFreqsCounter, positionsCounter, valuesSize uint64
 	fieldsAccumulators := make(map[uint64]*FieldAccumulator)
 
 	fieldAccPool := pool.New[FieldAccumulator](20)
@@ -602,7 +592,7 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 					if tokenDef == nil {
 						return fmt.Errorf("%w: document %d: token %d is nil", ErrInvalidPositions, docIndex, tokenIndex)
 					}
-					value := tokenDef.Value[:min(len(tokenDef.Value), MaxRawValueSize)]
+					value := tokenDef.Value[:min(len(tokenDef.Value), MaxTokenSize)]
 					if tokenIndex > 0 && bytes.Compare(previous, value) >= 0 {
 						return fmt.Errorf("%w: document %d: token %q does not sort after %q", ErrInvalidPositions, docIndex, value, previous)
 					}
@@ -663,18 +653,14 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 					continue
 				}
 
-				if len(tokenDef.Value) > MaxRawValueSize {
-					queryPd.Value = tokenDef.Value[:MaxRawValueSize]
-				} else {
-					queryPd.Value = tokenDef.Value
-				}
-
+				queryPd.Value = tokenDef.Value[:min(len(tokenDef.Value), MaxTokenSize)]
 				pd, found := fieldAccumulator.Tokens.Lookup(&queryPd)
 				if !found {
 					postingListsCounter++
 					pd = pdPool.Get()
 					*pd = PostingData{Value: queryPd.Value}
 					fieldAccumulator.Tokens.Set(pd)
+					valuesSize += uint64(len(pd.Value))
 					s.Size += uint64(TokenSize)
 				} else if n := len(pd.Freqs); n > 0 && pd.Freqs[n-1].DocumentIndex == docIdxUi32 {
 					// Same token twice in this document's field
@@ -713,12 +699,16 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 	var workBitmap roaring.Bitmap
 	var docIDs []uint32
 
+	// Values of the tokens, field by field. Once all of them are here they become
+	// s.Strings.
+	values := make([]byte, 0, valuesSize)
+
 	var fieldsPool = pool.New[Field](len(fieldsAccumulators))
 	for fieldHash, acc := range fieldsAccumulators {
 		field := fieldsPool.Get()
 
 		*field = Field{
-			Tokens:                     make([]Token, acc.Tokens.Len()),
+			Tokens:                     Tokens{Entries: make([]Token, acc.Tokens.Len())},
 			DocumentLengths:            acc.DocumentsLengths,
 			TotalTokenFrequenciesCount: acc.TotalTokenFrequenciesCount,
 			TotalDocumentsLength:       acc.TotalLength,
@@ -778,14 +768,16 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 				}
 			}
 
-			token := &field.Tokens[tokenIdx]
+			token := &field.Tokens.Entries[tokenIdx]
 			tokenIdx++
 			*token = Token{
-				FrequencyCount:   workBitmap.GetCardinality(),
+				ValueOffset:      uint64(len(values)),
+				ValueSize:        uint32(len(pd.Value)),
+				FrequencyCount:   uint32(workBitmap.GetCardinality()),
 				PostingListIndex: plIndex,
 				FrequenciesIndex: freqIndex,
-				Value:            RawValueFrom(pd.Value),
 			}
+			values = append(values, pd.Value...)
 
 			// The frequency slice is now copied into the contiguous region; drop
 			// the per-token backing array so the GC can reclaim it during the
@@ -815,7 +807,37 @@ func (s *Storage) buildFrom(docs []*Document) (err error) {
 		// blocks + positions + offsets
 		s.Size += uint64(len(s.PositionBlocks))*uint64(PositionBlockSize) + 8*positionsCounter
 	}
-	s.Fields.SortedFields() // now, as searches can be concurrent
+
+	// Join the values of all the fields: every token goes from its place in values to
+	// the one that its value has in s.Strings
+	visited := make([]fieldTokens, 0, len(s.Fields.Map))
+	for _, fieldHash := range s.Fields.SortedFields() { // also now, as searches can be concurrent
+		tokens := s.Fields.Map[fieldHash].Tokens
+		visited = append(visited, fieldTokens{A: Tokens{Strings: values, Entries: tokens.Entries}})
+	}
+	heap, err := newTokensHeap(visited)
+	if err != nil {
+		return err
+	}
+	s.Strings = make([]byte, 0, len(values))
+	var valueOffset uint64
+	var previous []byte
+	for len(heap) > 0 {
+		token, value := heap[0].TokenA, heap[0].Value
+		if !bytes.Equal(value, previous) {
+			valueOffset = uint64(len(s.Strings))
+			s.Strings = append(s.Strings, value...)
+			previous = value
+		}
+		token.ValueOffset = valueOffset
+		if err = heap.next(); err != nil {
+			return err
+		}
+	}
+	for _, field := range s.Fields.Map {
+		field.Tokens.Strings = s.Strings
+	}
+	s.Size += uint64(len(s.Strings))
 	return nil
 }
 
@@ -872,6 +894,7 @@ func (s *Storage) save(name string, noReplace bool) (err error) {
 		TotalPostingListsDataSize: uint64(s.PostingLists.DataSize()),
 		TotalTokenFrequencies:     uint64(len(s.TokenFrequencies)),
 		TotalPositions:            uint64(len(s.Positions)),
+		TotalStringsSize:          uint64(len(s.Strings)),
 	}
 	_, err = dst.Write(pointers.UnsafeValueBytes(&header))
 	if err != nil {
@@ -916,7 +939,7 @@ func (s *Storage) save(name string, noReplace bool) (err error) {
 			Hash:                  fieldHash,
 			AvgDocumentLength:     field.AvgDocumentLength,
 			TotalDocumentsLength:  field.TotalDocumentsLength,
-			TokenCount:            uint64(len(field.Tokens)),
+			TokenCount:            uint64(len(field.Tokens.Entries)),
 			TotalTokenFrequencies: field.TotalTokenFrequenciesCount,
 			DocumentLengthCount:   uint64(len(field.DocumentLengths)),
 		}
@@ -932,8 +955,8 @@ func (s *Storage) save(name string, noReplace bool) (err error) {
 			}
 		}
 
-		if len(field.Tokens) > 0 {
-			_, err = dst.Write(pointers.UnsafeSliceBytes(field.Tokens))
+		if len(field.Tokens.Entries) > 0 {
+			_, err = dst.Write(pointers.UnsafeSliceBytes(field.Tokens.Entries))
 			if err != nil {
 				return fmt.Errorf("failed to write field's tokens: %w", err)
 			}
@@ -949,6 +972,12 @@ func (s *Storage) save(name string, noReplace bool) (err error) {
 	_, err = s.PostingLists.WriteToFile(file, dst)
 	if err != nil {
 		return fmt.Errorf("failed to write posting lists: %w", err)
+	}
+
+	// Write the values of the tokens
+	_, err = file.Write(s.Strings)
+	if err != nil {
+		return fmt.Errorf("failed to write strings: %w", err)
 	}
 
 	if err = appendFooter(file); err != nil {
@@ -1070,8 +1099,8 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 	}
 
 	switch {
-	case header.Version < VersionV4:
-		return fmt.Errorf("%w: written by textiplex v2.0 or older, whose document ids are not UUIDs: index the documents again", ErrUnsupportedVersion)
+	case header.Version < VersionV5:
+		return fmt.Errorf("%w: written by textiplex v2.1 or older: index the documents again", ErrUnsupportedVersion)
 	case header.Version > CurrentVersion:
 		return fmt.Errorf("%w: version %d (this build reads up to %d)", ErrUnsupportedVersion, header.Version, CurrentVersion)
 	}
@@ -1084,6 +1113,14 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 		return corruptf("footer missing: the file is truncated or was not completely written")
 	}
 	rest := buffer[HeaderSize : uintptr(len(buffer))-FooterSize]
+
+	// The strings are at the end, but the fields need them
+	if header.TotalStringsSize > uint64(len(rest)) {
+		return corruptf("strings: %d bytes do not fit in %d", header.TotalStringsSize, len(rest))
+	}
+	stringsStart := uint64(len(rest)) - header.TotalStringsSize
+	strings := rest[stringsStart:]
+	rest = rest[:stringsStart:stringsStart]
 
 	documentsIds, err := mapSlice[uuid.UUID](&rest, uint64(header.TotalDocuments), "document ids")
 	if err != nil {
@@ -1137,7 +1174,8 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 		if err != nil {
 			return err
 		}
-		field.Tokens, err = mapSlice[Token](&rest, fHeader.TokenCount, "field tokens")
+		field.Tokens.Strings = strings
+		field.Tokens.Entries, err = mapSlice[Token](&rest, fHeader.TokenCount, "field tokens")
 		if err != nil {
 			return err
 		}
@@ -1171,12 +1209,13 @@ func (s *Storage) mapTables(buffer []byte) (err error) {
 	}
 
 	if len(rest) != 0 {
-		return corruptf("%d unexpected bytes before the footer", len(rest))
+		return corruptf("%d unexpected bytes before the strings", len(rest))
 	}
 
 	s.Version = header.Version
 	s.Fields = fields
 	s.DocumentsIds = documentsIds
+	s.Strings = strings
 	s.TokenFrequencies = tokenFrequencies
 	s.PositionBlocks = positionBlocks
 	s.Positions = positions

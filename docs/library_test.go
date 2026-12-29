@@ -102,7 +102,7 @@ func indexLibrary(directory string) (err error) {
 			title, summary, author, genre, code, year, floor, pages, rating, added, loan)
 	}
 
-	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: directory}
+	writer := textiplex.Writer{Directory: directory}
 	return writer.Batch(batch)
 }
 

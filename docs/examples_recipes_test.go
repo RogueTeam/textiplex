@@ -65,7 +65,7 @@ func indexProducts(directory string, products []Product) (err error) {
 		}
 		batch.Insert(product.ID, size, document...)
 	}
-	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: os.TempDir()}
+	writer := textiplex.Writer{Directory: directory}
 	if err = writer.Batch(batch); err != nil {
 		return err
 	}
@@ -199,7 +199,7 @@ func writeDay(root string, day time.Time, events []Event) (err error) {
 		size += fields.TimeField(at, tokens, "at", event.At.Truncate(time.Second))
 		batch.Insert(event.ID, size, level, service, message, at)
 	}
-	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: os.TempDir()}
+	writer := textiplex.Writer{Directory: directory}
 	if err = writer.Batch(batch); err != nil {
 		return err
 	}
@@ -321,15 +321,15 @@ func Suggest(index *storage.Storage, field, prefix string, most int) (words []st
 	low, high := prefixLimits(prefix)
 	var matches []*storage.Token
 	for term := range terms.Tokens.IterBytes(low, high) {
-		if bytes.HasPrefix(term.Value.Bytes(), low) {
+		if bytes.HasPrefix(term.Value(index.Strings), low) {
 			matches = append(matches, term)
 		}
 	}
 	slices.SortFunc(matches, func(a, b *storage.Token) int {
-		return cmp.Or(cmp.Compare(b.FrequencyCount, a.FrequencyCount), storage.CompareTokens(*a, *b))
+		return cmp.Or(cmp.Compare(b.FrequencyCount, a.FrequencyCount), bytes.Compare(a.Value(index.Strings), b.Value(index.Strings)))
 	})
 	for _, term := range matches[:min(most, len(matches))] {
-		words = append(words, string(term.Value.Bytes()))
+		words = append(words, string(term.Value(index.Strings)))
 	}
 	return words
 }

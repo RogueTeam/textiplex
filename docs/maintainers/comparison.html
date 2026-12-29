@@ -136,7 +136,7 @@ cd ../bleve &amp;&amp; go test -run '^$' -bench Search -benchtime 5x .</pre>
 <p><a href="https://github.com/RogueTeam/textiplex#compared-with-bluge-and-bleve">The README</a> has all the numbers. textiplex indexes faster than the others, and it is the fastest with all of the words and with phrases. It loses in two things, and both come from how it is made:</p>
 <ul>
 <li><strong>Searches that many articles match</strong>, with one word or with any of them. textiplex <a href="scoring.html#determinism">sorts all of them</a> before it returns the first one. The others keep only the best 10 as they go.</li>
-<li><strong>The size of the index.</strong> The file is not compressed, so that <a href="storage.html#mapping">it can be used as it is</a>, and each different term takes <a href="../operating/memory.html#size">at least 176 bytes</a>.</li>
+<li><strong>The size of the index.</strong> The file is not compressed, so that <a href="storage.html#mapping">it can be used as it is</a>, and each different term takes <a href="../operating/memory.html#size">48 bytes besides its text</a>.</li>
 </ul>
 
 <h2 id="fair" data-index="fair benchmarks">What makes it fair</h2>

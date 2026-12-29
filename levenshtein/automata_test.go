@@ -38,7 +38,7 @@ func TestNew(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			assertions := assert.New(t)
 
-			automata := levenshtein.New(tc.k, tc.m, []byte(tc.keyword), testsuite.MakeTokenTree())
+			automata := levenshtein.New(tc.k, tc.m, []byte(tc.keyword), testsuite.MakeTokens())
 
 			if tc.wantNil {
 				assertions.Nil(automata, "New must reject invalid parameters")
@@ -55,7 +55,7 @@ func TestStateMechanics(t *testing.T) {
 	t.Run("start row is identity clamped to k+1", func(t *testing.T) {
 		assertions := assert.New(t)
 
-		automata := levenshtein.New(1, 0, []byte("abcd"), testsuite.MakeTokenTree())
+		automata := levenshtein.New(1, 0, []byte("abcd"), testsuite.MakeTokens())
 		if !assertions.NotNil(automata) {
 			return
 		}
@@ -68,7 +68,7 @@ func TestStateMechanics(t *testing.T) {
 		assertions := assert.New(t)
 
 		keyword := "casa"
-		automata := levenshtein.New(0, 0, []byte(keyword), testsuite.MakeTokenTree())
+		automata := levenshtein.New(0, 0, []byte(keyword), testsuite.MakeTokens())
 		if !assertions.NotNil(automata) {
 			return
 		}
@@ -97,7 +97,7 @@ func TestStateMechanics(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				assertions := assert.New(t)
 
-				automata := levenshtein.New(tc.k, 0, []byte("casa"), testsuite.MakeTokenTree())
+				automata := levenshtein.New(tc.k, 0, []byte("casa"), testsuite.MakeTokens())
 				if !assertions.NotNil(automata) {
 					return
 				}
@@ -114,7 +114,7 @@ func TestStateMechanics(t *testing.T) {
 	t.Run("diverging beyond k kills the state", func(t *testing.T) {
 		assertions := assert.New(t)
 
-		automata := levenshtein.New(1, 0, []byte("aaaa"), testsuite.MakeTokenTree())
+		automata := levenshtein.New(1, 0, []byte("aaaa"), testsuite.MakeTokens())
 		if !assertions.NotNil(automata) {
 			return
 		}
@@ -241,7 +241,7 @@ func TestMatches(t *testing.T) {
 func TestMatchesEarlyBreak(t *testing.T) {
 	assertions := assert.New(t)
 
-	automata := levenshtein.New(1, 0, []byte("casa"), testsuite.MakeTokenTree("cama", "capa", "cara", "casa"))
+	automata := levenshtein.New(1, 0, []byte("casa"), testsuite.MakeTokens("cama", "capa", "cara", "casa"))
 	if !assertions.NotNil(automata) {
 		return
 	}

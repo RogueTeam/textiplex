@@ -44,7 +44,7 @@
 <li><strong>One goroutine per CPU</strong>, each with its own batches. The first two parts are divided among them. <a href="../indexing/writer.html#concurrency">Here is the code</a>.</li>
 <li><strong>Bigger batches</strong>, as far as <a href="../indexing/batches.html#size">your memory allows</a>. They make fewer segments, and each time the number of segments halves there is one less round of merging.</li>
 <li><strong>A fast disk</strong> for the directory of the index. Every segment is synced to disk before going on, so a slow disk is noticed with many small segments.</li>
-<li><strong>Index less.</strong> Do not index what nobody searches. <a href="../indexing/text.html#stop-words">Stop words</a> are a good part of any text, and <a href="../indexing/positions.html#cost">positions</a> make an index up to three times as large.</li>
+<li><strong>Index less.</strong> Do not index what nobody searches. <a href="../indexing/text.html#stop-words">Stop words</a> are a good part of any text, and <a href="../indexing/positions.html#cost">positions</a> make an index two or three times as large.</li>
 </ol>
 <p>If the program also reads or parses the documents, measure that first. Reading JSON or asking a database usually takes longer than indexing.</p>
 
@@ -86,7 +86,7 @@
 </table>
 <p>What to do about it:</p>
 <ol>
-<li><strong>Ask for all the words</strong> and not for any of them, if it makes sense for your documents. In <a href="https://github.com/RogueTeam/textiplex#compared-with-bluge-and-bleve">100,000 articles of Wikipedia</a> it is nine times as fast: 48 µs instead of 452.</li>
+<li><strong>Ask for all the words</strong> and not for any of them, if it makes sense for your documents. In <a href="https://github.com/RogueTeam/textiplex#compared-with-bluge-and-bleve">100,000 articles of Wikipedia</a> it is eleven times as fast: 42 µs instead of 464.</li>
 <li><strong>Set <code>AllField</code></strong>, or write the fields, if your documents have many. A word without a field is searched in each one.</li>
 <li><strong>Give filters a weight of zero.</strong> They are not scored, which is most of their cost.</li>
 <li><strong>Round numbers and dates</strong> before indexing them.</li>

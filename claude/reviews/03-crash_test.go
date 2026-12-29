@@ -17,7 +17,7 @@ import (
 // exactly once, verify cleanly, and leave no records or temporary files.
 func TestRegression_MergeSurvivesKill9(t *testing.T) {
 	if isChild() {
-		w := &textiplex.Writer{Directory: os.Getenv("POC_DIR"), TemporaryDirectory: os.Getenv("POC_TMP"), MaxWorkers: 2}
+		w := &textiplex.Writer{Directory: os.Getenv("POC_DIR"), MaxWorkers: 2}
 		if err := w.Merge(); err != nil {
 			fmt.Println("MERGE ERROR:", err)
 			os.Exit(3)
@@ -32,40 +32,40 @@ func TestRegression_MergeSurvivesKill9(t *testing.T) {
 	trials := 40
 	totalKills := 0
 
-	build := func(trial int) (dir, tmp string) {
-		dir, tmp = t.TempDir(), t.TempDir()
-		w := &textiplex.Writer{Directory: dir, TemporaryDirectory: tmp}
+	build := func(trial int) (dir string) {
+		dir = t.TempDir()
+		w := &textiplex.Writer{Directory: dir}
 		for i := range segments {
 			if err := w.Batch(mkBatch(manyDocs(fmt.Sprintf("t%d-s%d", trial, i), perSegment, "alpha", fmt.Sprintf("only%d", i))...)); err != nil {
 				t.Fatal(err)
 			}
 		}
-		return dir, tmp
+		return dir
 	}
-	runChild := func(dir, tmp string) *exec.Cmd {
+	runChild := func(dir string) *exec.Cmd {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1")
-		cmd.Env = append(os.Environ(), "POC_CHILD=1", "POC_DIR="+dir, "POC_TMP="+tmp)
+		cmd.Env = append(os.Environ(), "POC_CHILD=1", "POC_DIR="+dir)
 		return cmd
 	}
 
 	// Calibrate: how long does an uninterrupted merge (process start included) take?
-	dir, tmp := build(-1)
+	dir := build(-1)
 	start := time.Now()
-	if out, err := runChild(dir, tmp).CombinedOutput(); err != nil {
+	if out, err := runChild(dir).CombinedOutput(); err != nil {
 		t.Fatalf("calibration merge: %v\n%s", err, out)
 	}
 	window := time.Since(start)
 	t.Logf("uninterrupted merge takes %v; kills land uniformly inside it", window)
 
 	for trial := range trials {
-		dir, tmp := build(trial)
+		dir := build(trial)
 
 		kills := 0
 		for attempt := 0; ; attempt++ {
 			if attempt > 200 {
 				t.Fatalf("trial %d: merge never completed", trial)
 			}
-			cmd := runChild(dir, tmp)
+			cmd := runChild(dir)
 			var out strings.Builder
 			cmd.Stdout, cmd.Stderr = &out, &out
 			if err := cmd.Start(); err != nil {

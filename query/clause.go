@@ -142,11 +142,11 @@ func rangeTokens(field *storage.Field, r *Range, tokens []*storage.Token) []*sto
 	for token := range field.Tokens.IterBytes(lo, hi) {
 		if excludeLo {
 			excludeLo = false
-			if bytes.Equal(token.Value.Bytes(), lo) {
+			if bytes.Equal(token.Value(field.Tokens.Strings), lo) {
 				continue
 			}
 		}
-		if excludeHi && bytes.Equal(token.Value.Bytes(), hi) {
+		if excludeHi && bytes.Equal(token.Value(field.Tokens.Strings), hi) {
 			break
 		}
 		tokens = append(tokens, token)

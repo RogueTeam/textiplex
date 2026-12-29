@@ -14,7 +14,7 @@
 <main>
 <h1 data-index="batch; Batch.Size">Batches</h1>
 <p class="lead">A batch is a group of documents in memory, on their way to a segment. Its size is the one decision that controls how much memory indexing takes.</p>
-<pre data-example="batches">writer := textiplex.Writer{Directory: directory, TemporaryDirectory: directory}
+<pre data-example="batches">writer := textiplex.Writer{Directory: directory}
 tokens := pool.New[storage.TokenDefinition](4096)
 defs := pool.New[storage.FieldDefinition](1024)
 batch := fields.NewBatch(1024)

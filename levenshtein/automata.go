@@ -161,10 +161,10 @@ func (a *Levenshtein) Matches() iter.Seq[*storage.Token] {
 				return
 			}
 
-			// Bytes() is bounded by MaxRawValueSize; Size comes from the index
-			// file and must not size an allocation or a loop on its own.
-			keyBytes := key.Value.Bytes()
-			stack := make([]State, 1, len(keyBytes)+1)
+			// No more than k bytes past the length of the keyword can match, however
+			// long the term is.
+			keyBytes := key.Value(a.tokens.Strings)
+			stack := make([]State, 1, min(len(keyBytes), len(a.keyword)+a.k)+1)
 			stack[0] = a.Start()
 			matched := 0
 			for matched < len(keyBytes) {

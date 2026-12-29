@@ -2,7 +2,6 @@ package textiplex_test
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"uuid"
@@ -29,7 +28,7 @@ func build(dir string, articles []comparison.Article, positions bool) (err error
 		textField = fields.TextFieldWithPositions
 	}
 
-	writer := textiplex.Writer{TemporaryDirectory: os.TempDir(), Directory: dir}
+	writer := textiplex.Writer{Directory: dir}
 	err = comparison.Parallel(articles, func(articles []comparison.Article) (err error) {
 		tokenPool, fieldPool := pool.New[storage.TokenDefinition](1_000), pool.New[storage.FieldDefinition](1_000)
 		batch := fields.NewBatch(len(articles))

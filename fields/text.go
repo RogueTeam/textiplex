@@ -104,9 +104,7 @@ func TextFieldWithPositions(dst *storage.FieldDefinition, tokPool *pool.Pool[sto
 			continue
 		}
 
-		// BuildFrom cuts longer tokens to this size. Cut them here already, so
-		// two that end up the same token share its positions.
-		value := rawToken.Value[:min(len(rawToken.Value), storage.MaxRawValueSize)]
+		value := rawToken.Value
 		tokenHash := xxh3.Hash(value)
 
 		index, found := tokensMap[tokenHash]

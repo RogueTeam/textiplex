@@ -60,6 +60,37 @@
 )</pre>
 <p><a href="first-index.html">Your first index</a> puts them together in one program.</p>
 
+<h2 id="from-v2-1" data-index="v2.1, moving from; upgrading">Move from v2.1</h2>
+<p><strong>Indexes have to be made again.</strong> Since v2.2 <a href="../maintainers/storage.html#strings">the values of the terms</a> are stored in another way, which makes an index smaller. Opening one from before returns <code>storage.ErrUnsupportedVersion</code>, and leaves it as it was.</p>
+<p>Most programs do not have to change anything:</p>
+<ul>
+<li>A <code>Writer</code> does not need a <code>TemporaryDirectory</code> anymore. If you give one, it is ignored.</li>
+<li>Values of more than 128 bytes <a href="../indexing/keywords.html#long">are not cut</a>. If you shortened them yourself, there is no need now.</li>
+</ul>
+<p>Only a program that <a href="../searching/queries-in-code.html#values">reads the terms of an index</a> has to change how:</p>
+<table>
+<thead>
+<tr>
+<th>In v2.1</th>
+<th>Now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>term.Value.Bytes()</code></td>
+<td><code>term.Value(index.Strings)</code></td>
+</tr>
+<tr>
+<td><code>field.Tokens[i]</code>, <code>len(field.Tokens)</code></td>
+<td><code>field.Tokens.Entries[i]</code>, <code>len(field.Tokens.Entries)</code></td>
+</tr>
+<tr>
+<td><code>term.FrequencyCount</code>, a <code>uint64</code></td>
+<td>It is a <code>uint32</code></td>
+</tr>
+</tbody>
+</table>
+
 <h2 id="from-v2-0" data-index="v2.0, moving from; upgrading; string ids, moving from">Move from v2.0</h2>
 <p>Since v2.1 the id of a document is a <a href="../indexing/ids.html"><code>uuid.UUID</code></a>. In v2.0 it was a text of up to 128 bytes. An id takes 16 bytes of the index instead of 136, and reading a result does not ask for memory.</p>
 <p>Two things change in a program: what goes in, and what a search returns. In v2.0:</p>
@@ -74,10 +105,10 @@ for id := range ids {
 }</pre>
 <ul>
 <li><strong>If your keys are not UUIDs</strong>, there is a way for <a href="../indexing/ids.html#numbers">numbers</a> and another for <a href="../indexing/ids.html#text">texts</a>.</li>
-<li><strong>Indexes have to be made again.</strong> Opening one from before returns <code>ErrUnsupportedVersion</code>.</li>
+<li><strong>The rest is as <a href="#from-v2-1">from v2.1</a></strong>, and indexes have to be made again too.</li>
 <li><code>storage.DocumentId</code> and <code>storage.ErrValueTooLong</code> are not there anymore. Neither one has a use now.</li>
 </ul>
-<p>This change breaks programs and did not wait for a v3. It is <a href="../reference/packages.html#stability">the only exception</a>.</p>
+<p>These two changes break programs and did not wait for a v3. They are <a href="../reference/packages.html#stability">the only exceptions</a>.</p>
 
 <h2 id="from-v1" data-index="v1, moving from">Move from v1</h2>
 <p>Add <code>/v2</code> to the import path, everywhere, and then change the ids as <a href="#from-v2-0">from v2.0</a>:</p>

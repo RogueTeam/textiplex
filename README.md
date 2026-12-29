@@ -24,9 +24,9 @@ Most search engines in Go are ports or wrappers of JVM-era architectures — Luc
 
 **Immutable files.** An index segment is a single mmap'd file. Once written it is never modified in place. Queries read directly from OS-managed pages with zero deserialization cost. The page cache is your cache.
 
-**Streaming merge.** Two segments are merged by streaming through temp files, rewriting doc ID offsets as bytes flow through. The merge pipeline never holds both input segments plus the output in memory simultaneously, so peak memory tracks the working set, not the corpus size. This is what lets textiplex merge a 70 GB index within a bounded memory envelope that tracks the working set rather than the corpus size.
+**Streaming merge.** Two segments are merged by streaming both into the output, rewriting doc ID offsets as bytes flow through. The merge pipeline never holds both input segments plus the output in memory simultaneously, so peak memory tracks the working set, not the corpus size. This is what lets textiplex merge a 70 GB index within a bounded memory envelope that tracks the working set rather than the corpus size.
 
-**Fixed-size records.** Doc IDs are UUIDs, 16 bytes each, and token entries are fixed-stride records too (their `RawValue` is an 8-byte length plus a 128-byte inline buffer). Because every record has the same size, the doc ID table and each field's token table are mapped directly over the mmap'd file as native Go slices with zero allocation and zero deserialization — no per-record length prefixes to walk, no btree to rebuild at load time. Sorted token tables are binary-searched in place. This single decision is what moved Wikipedia from "OOM at 5%" to "fully indexed".
+**Fixed-size records.** Doc IDs are UUIDs, 16 bytes each, and token entries are records of 32 bytes. The values of the tokens, which have any length, are in a single `[]byte`: sorted, each one only once for all the fields, and every entry says where its own starts and how long it is. Because every record has the same size, the doc ID table and each field's token table are mapped directly over the mmap'd file as native Go slices with zero allocation and zero deserialization — no per-record length prefixes to walk, no btree to rebuild at load time. Sorted token tables are binary-searched in place. This single decision is what moved Wikipedia from "OOM at 5%" to "fully indexed".
 
 **Ownership-aware bitmaps.** A posting list loaded from disk is just a `[]byte` slice pointing into the kernel page cache. Decoding it into a roaring bitmap (`PostingList.UnsafeBitmap`) is zero-copy via `FromUnsafeBytes`; any code path that needs to mutate clones first, while read-only paths skip the clone entirely.
 
@@ -66,7 +66,7 @@ Everything below comes from one machine:
 |---|---|---|---|---|
 | Intel Core i7-1280P, 14 cores and 20 threads | 32 GB | tmpfs | Linux 7.3.10, amd64 | 1.27.4 |
 
-Everything is written to `/tmp`, which is in memory on this machine, so nothing waits for a disk. It is a laptop processor with two kinds of core. Between two runs of the same code, most results change by up to 10%, and the ones below 50 µs by up to 30%: take differences like those as noise.
+Everything is written to `/tmp`, which is in memory on this machine, so nothing waits for a disk. It is a laptop processor with two kinds of core. Between two runs of the same code, most results change by up to 10%, the ones below 50 µs by up to 30%, and indexing with all the processors by up to 25%: take differences like those as noise.
 
 To repeat it, run `sh bench/run.sh` for the comparison, or `sh bench/run.sh all` for everything. The results are left in `out.txt`.
 
@@ -78,7 +78,7 @@ To repeat it, run `sh bench/run.sh` for the comparison, or `sh bench/run.sh all`
 
 | Engine | Version |
 |---|---|
-| **textiplex** | v2.1.0 |
+| **textiplex** | v2.2.0 |
 | **Bluge fork** | [pluto-org-co/bluge](https://github.com/pluto-org-co/bluge), commit [`64dc3ec`](https://github.com/pluto-org-co/bluge/commit/64dc3ecde620b994caac09ab40f4bd9a49e6ba36), made to index faster |
 | **Bluge** | [blugelabs/bluge](https://github.com/blugelabs/bluge) v0.2.2 |
 | **Bleve** | [blevesearch/bleve](https://github.com/blevesearch/bleve) v2.6.4 |
@@ -87,35 +87,35 @@ Indexing, from the articles in memory to the index in its files. Medians of 3 ro
 
 | Without positions | Time | CPU time | Peak memory | Index size |
 |---|---|---|---|---|
-| **textiplex** | **2.76 s** | 28.9 s | 1.64 GB | 244 MB |
-| Bleve, `Index` | 3.10 s | 54.3 s | 4.57 GB | 105 MB |
-| Bluge fork, `OfflineWriter` | 5.07 s | 50.3 s | 4.90 GB | 67 MB |
-| Bluge, `Writer` | 5.94 s | 51.7 s | 5.20 GB | 105 MB |
-| Bleve, `Builder`, one goroutine | 16.1 s | **21.7 s** | **0.37 GB** | **66 MB** |
-| Bluge, `OfflineWriter`, one goroutine | 23.7 s | 31.5 s | 0.40 GB | 67 MB |
+| **textiplex** | **3.14 s** | 37.0 s | 1.55 GB | 158 MB |
+| Bleve, `Index` | 3.67 s | 63.0 s | 4.78 GB | 105 MB |
+| Bluge fork, `OfflineWriter` | 6.26 s | 71.9 s | 4.67 GB | 67 MB |
+| Bluge, `Writer` | 6.84 s | 59.4 s | 5.37 GB | 105 MB |
+| Bleve, `Builder`, one goroutine | 17.4 s | **23.0 s** | **0.36 GB** | **66 MB** |
+| Bluge, `OfflineWriter`, one goroutine | 24.4 s | 32.1 s | 0.41 GB | 67 MB |
 
 | With positions, for phrases | Time | CPU time | Peak memory | Index size |
 |---|---|---|---|---|
-| **textiplex** | **3.19 s** | 31.7 s | 2.19 GB | 391 MB |
-| Bleve, `Index` | 4.30 s | 74.8 s | 8.20 GB | 266 MB |
-| Bluge fork, `OfflineWriter` | 7.13 s | 62.9 s | 7.46 GB | 212 MB |
-| Bluge, `Writer` | 8.71 s | 72.1 s | 8.47 GB | 233 MB |
-| Bleve, `Builder`, one goroutine | 20.2 s | **29.6 s** | 0.69 GB | 229 MB |
-| Bluge, `OfflineWriter`, one goroutine | 30.0 s | 41.9 s | **0.60 GB** | **211 MB** |
+| **textiplex** | **3.68 s** | 40.8 s | 1.92 GB | 306 MB |
+| Bleve, `Index` | 4.83 s | 86.1 s | 8.43 GB | 266 MB |
+| Bluge, `Writer` | 8.15 s | 79.3 s | 8.66 GB | 247 MB |
+| Bluge fork, `OfflineWriter` | 8.90 s | 89.7 s | 7.15 GB | 212 MB |
+| Bleve, `Builder`, one goroutine | 21.3 s | **30.6 s** | 0.73 GB | 229 MB |
+| Bluge, `OfflineWriter`, one goroutine | 31.4 s | 43.7 s | **0.58 GB** | **211 MB** |
 
-- Bleve's `Index` is the closest. Without positions it took from 2.50 to 3.16 s, and textiplex from 2.71 to 3.11 s: in one of the three rounds, Bleve was faster. With positions, textiplex was faster in all of them.
+- Bleve's `Index` is the closest. Without positions it took from 3.62 to 3.68 s, and textiplex from 3.12 to 3.21 s. In an earlier run Bleve was faster in one of the three rounds.
 - `Index` in Bleve and `Writer` in Bluge can be searched while they are written, and leave several segments. The rest leave one.
-- Of the ones that use all the processors, textiplex needs the least memory, from a fourth to about a third of the others. The writers with one goroutine need even less: textiplex takes from 3 to 4.5 times as much.
-- The index of textiplex is 3.7 times the smallest one, and 1.8 times with positions. It is not compressed, so that it is read as it is on disk, and each different word takes at least 176 bytes. [A filesystem with compression](https://rogueteam.github.io/textiplex/operating/memory.html#compression) makes it smaller.
+- Of the ones that use all the processors, textiplex needs the least memory, from about a fifth to a third of the others. The writers with one goroutine need even less: textiplex takes from 2.6 to 4.4 times as much.
+- The index of textiplex is 2.4 times the smallest one, and 1.4 times with positions. It is not compressed, so that it is read as it is on disk. [A filesystem with compression](https://rogueteam.github.io/textiplex/operating/memory.html#compression) makes it smaller.
 
 Searching: the average time to get the 10 best articles, one search at a time. The searches are 1,000 titles of two to five words; for one word, the last one of each title.
 
 | | One word | Any of the words | All of the words | The phrase |
 |---|---|---|---|---|
-| **textiplex** | 166 µs | 452 µs | **48.3 µs** | **45.2 µs** |
-| Bleve | **83.7 µs** | **249 µs** | 54.3 µs | 192 µs |
-| Bluge fork | 157 µs | 415 µs | 62.4 µs | 178 µs |
-| Bluge | 155 µs | 377 µs | 53.4 µs | 183 µs |
+| **textiplex** | 168 µs | 464 µs | **41.7 µs** | **44.8 µs** |
+| Bleve | **85.8 µs** | **252 µs** | 51.9 µs | 221 µs |
+| Bluge fork | 165 µs | 434 µs | 58.3 µs | 193 µs |
+| Bluge | 157 µs | 391 µs | 55.5 µs | 208 µs |
 
 - textiplex sorts every article that matches before it returns the first one, and the others keep only the best 10 as they go. The more articles match, the more that costs, and one word or any of the words match the most.
 - All of them return practically the same number of articles, except for phrases. Bluge and Bleve return only the articles with the phrase. textiplex puts those first and goes on with the ones that have the words apart.
@@ -124,16 +124,16 @@ Searching: the average time to get the 10 best articles, one search at a time. T
 
 #### 1M-document construction
 
-From here on, textiplex by itself, v2.1.0. Times are medians of 5 runs. Heap and allocations are totals per operation (`B/op`, `allocs/op`), not what is in use at once.
+From here on, textiplex by itself, v2.2.0. Times are medians of 5 runs. Heap and allocations are totals per operation (`B/op`, `allocs/op`), not what is in use at once.
 
 1M documents, 3 fields per document, 1 unique token per field.
 
 | | Time | Throughput | Heap | Allocs |
 |---|---|---|---|---|
-| `BuildFrom` | 1.74 s | — | 1.58 GB | 21.2M |
-| `Writer.Batch` + `Writer.Merge`, to one segment on disk | 1.88 s | — | 1.63 GB | 21.2M |
-| `Merge` 2×500K→1M | 873 ms | 740 MB/s | 0.96 GB | 15.0M |
-| `Load` | 3.54 ms | — | 2.1 KB | 8 |
+| `BuildFrom` | 1.71 s | — | 1.25 GB | 21.2M |
+| `Writer.Batch` + `Writer.Merge`, to one segment on disk | 1.78 s | — | 1.26 GB | 21.2M |
+| `Merge` 2×500K→1M | 745 ms | 392 MB/s | 0.44 GB | 12.0M |
+| `Load` | 3.53 ms | — | 2.7 KB | 8 |
 
 `Load` maps the file and slices it. All it goes through is the header of each posting list, 16 bytes per token, so it has no throughput.
 
@@ -143,10 +143,10 @@ Boolean queries over 1,000 documents with one `body` field: 50 terms shared by e
 
 | Query | Time | Allocs |
 |---|---|---|
-| Selective: one term, one document | 1.01 µs | 38 |
-| Should: three terms, every document | 53.0 µs | 65 |
-| Must: three terms, every document | 52.3 µs | 79 |
-| Combined: Must, two Shoulds and a MustNot that leaves no document | 3.56 µs | 60 |
+| Selective: one term, one document | 1.13 µs | 38 |
+| Should: three terms, every document | 46.3 µs | 65 |
+| Must: three terms, every document | 47.8 µs | 79 |
+| Combined: Must, two Shoulds and a MustNot that leaves no document | 4.68 µs | 60 |
 
 #### Unfielded terms
 
@@ -154,10 +154,10 @@ An unfielded term is looked up in every field. Each index has 1,000 documents; e
 
 | Fields | Selective | Should |
 |---|---|---|
-| 1 | 1.05 µs / 37 allocs | 85.2 µs / 48 allocs |
-| 4 | 1.15 µs / 37 allocs | 167 µs / 132 allocs |
-| 16 | 1.68 µs / 37 allocs | 467 µs / 468 allocs |
-| 32 | 2.19 µs / 37 allocs | 785 µs / 916 allocs |
+| 1 | 1.08 µs / 37 allocs | 92.1 µs / 48 allocs |
+| 4 | 1.20 µs / 37 allocs | 169 µs / 132 allocs |
+| 16 | 1.68 µs / 37 allocs | 452 µs / 468 allocs |
+| 32 | 2.40 µs / 37 allocs | 788 µs / 916 allocs |
 
 #### Sorting by a field
 
@@ -165,8 +165,8 @@ An unfielded term is looked up in every field. Each index has 1,000 documents; e
 
 | Documents with a value | Time | Allocs |
 |---|---|---|
-| All | 9.36 ms | 10,773 |
-| Half | 13.1 ms | 11,438 |
+| All | 8.81 ms | 10,773 |
+| Half | 12.1 ms | 11,438 |
 
 #### End to end through `Reader.QueryString`
 
@@ -174,13 +174,13 @@ Parsing and compiling the query, filtering, scoring or sorting, and taking the f
 
 | Query | Time | Allocs |
 |---|---|---|
-| `+uniq2500` (selective) | 9.79 µs | 125 |
-| `fox river` (every document matches) | 507 µs | 191 |
-| `+fox river -stone` | 37.9 µs | 244 |
-| `+kind:book title:fox` | 119 µs | 234 |
-| `+age:>=20 +age:<60` (range) | 518 µs | 1,523 |
-| `+kind:book`, sorted by `age` | 97.7 µs | 707 |
-| `+kind:book`, sorted by `age`, reversed | 98.2 µs | 707 |
+| `+uniq2500` (selective) | 11.2 µs | 125 |
+| `fox river` (every document matches) | 506 µs | 191 |
+| `+fox river -stone` | 43.0 µs | 244 |
+| `+kind:book title:fox` | 115 µs | 234 |
+| `+age:>=20 +age:<60` (range) | 515 µs | 1,523 |
+| `+kind:book`, sorted by `age` | 96.8 µs | 707 |
+| `+kind:book`, sorted by `age`, reversed | 92.2 µs | 707 |
 
 #### Parsing
 
@@ -188,11 +188,11 @@ The query string alone (`dorks.Parse`), and followed by `Compile`. `QueryString`
 
 | Query | Parse | Parse + compile |
 |---|---|---|
-| `+jon +snow winterfell -lannister north wall` | 26.8 µs / 258 allocs | 28.9 µs / 302 allocs |
-| `+pingüino +Zürich 東京 -Москва crème brûlée` | 23.5 µs / 258 allocs | 30.5 µs / 308 allocs |
-| `+age:>=30 -country:UK name:jon~1 title:x;2 "New York"` | 42.9 µs / 387 allocs | 41.4 µs / 432 allocs |
+| `+jon +snow winterfell -lannister north wall` | 30.6 µs / 258 allocs | 32.5 µs / 302 allocs |
+| `+pingüino +Zürich 東京 -Москва crème brûlée` | 30.3 µs / 258 allocs | 37.7 µs / 308 allocs |
+| `+age:>=30 -country:UK name:jon~1 title:x;2 "New York"` | 46.2 µs / 387 allocs | 46.2 µs / 432 allocs |
 
-The last query shows the noise of this machine: parsing and compiling it cannot take less than parsing alone.
+The last query shows the noise of this machine: parsing and compiling it cannot take the same as parsing alone.
 
 #### Positions
 
@@ -200,25 +200,25 @@ What [positions](#phrases-and-positions) cost to the fields that have them. The 
 
 | | `TextField` | `TextFieldWithPositions` |
 |---|---|---|
-| Index size | 46.5 MB | 93.3 MB |
-| Text to merged index | 2.46 s (24.1 MB/s) | 2.73 s (21.8 MB/s) |
-| Peak resident memory | 346 MB | 444 MB |
-| Heap | 0.82 GB / 4.53M allocs | 1.02 GB / 4.63M allocs |
+| Index size | 42.9 MB | 91.9 MB |
+| Text to merged index | 2.38 s (24.9 MB/s) | 2.59 s (22.9 MB/s) |
+| Peak resident memory | 313 MB | 490 MB |
+| Heap | 0.78 GB / 4.38M allocs | 0.98 GB / 4.48M allocs |
 
-With the articles of [the comparison](#compared-with-bluge-and-bleve), positions take 16% more time and 33% more memory, and the index is 1.6 times as large.
+With the articles of [the comparison](#compared-with-bluge-and-bleve), positions take 17% more time and 24% more memory, and the index is 1.9 times as large.
 
 Queries through `Reader.QueryString`, first page of 10 ids. The common words are several times in almost every document, which is the worst case for a phrase:
 
 | Query | `TextField` | `TextFieldWithPositions` |
 |---|---|---|
-| One rare word | 9.95 µs | 9.15 µs |
-| `a b` | 2.55 ms | 2.57 ms |
-| `+a +b` | 2.10 ms | 2.13 ms |
-| `+a b -c` | 929 µs | 960 µs |
-| `"a b"` | 727 µs | 876 µs |
-| `+"a b"` | 2.09 ms | 4.12 ms |
-| `"a b"`, common words | 2.58 ms | 7.80 ms |
-| `+"a b c d e"`, common words | 3.33 ms | 14.0 ms |
+| One rare word | 9.02 µs | 10.4 µs |
+| `a b` | 2.62 ms | 2.67 ms |
+| `+a +b` | 2.12 ms | 2.14 ms |
+| `+a b -c` | 946 µs | 973 µs |
+| `"a b"` | 742 µs | 893 µs |
+| `+"a b"` | 2.14 ms | 4.30 ms |
+| `"a b"`, common words | 2.64 ms | 8.11 ms |
+| `+"a b c d e"`, common words | 3.35 ms | 13.9 ms |
 
 ## File format
 
@@ -232,6 +232,7 @@ Queries through `Reader.QueryString`, first page of 10 ids. The common words are
 │  total_posting_lists_data_size (8B)                 │
 │  total_token_frequencies (8B)                       │
 │  total_positions (8B)                               │
+│  total_strings_size (8B)                            │
 ├─────────────────────────────────────────────────────┤
 │                  DOC ID TABLE                       │
 │  [UUID (16B)] × total_docs                          │
@@ -262,12 +263,12 @@ Queries through `Reader.QueryString`, first page of 10 ids. The common words are
 │  │  × doc_length_count (fixed 8B stride)         │  │
 │  ├───────────────────────────────────────────────┤  │
 │  │             TOKEN ENTRIES                     │  │
-│  │  [frequency_count (8B) |                      │  │
+│  │  [value_offset (8B) | value_size (4B) |       │  │
+│  │   frequency_count (4B) |                      │  │
 │  │   posting_list_index (8B) |                   │  │
-│  │   frequencies_index (8B) |                    │  │
-│  │   value_size (8B) | value_data (128B)]        │  │
+│  │   frequencies_index (8B)]                     │  │
 │  │  × token_count                                │  │
-│  │  (fixed 160B stride; sorted alphabetically;   │  │
+│  │  (fixed 32B stride; sorted alphabetically;    │  │
 │  │   binary-searchable in place, no btree)       │  │
 │  └───────────────────────────────────────────────┘  │
 ├─────────────────────────────────────────────────────┤
@@ -277,17 +278,23 @@ Queries through `Reader.QueryString`, first page of 10 ids. The common words are
 │  of roaring bitmaps (offsets relative to the        │
 │  start of the bitmap bytes)                         │
 ├─────────────────────────────────────────────────────┤
+│                     STRINGS                         │
+│  the values of the tokens of all the fields, one    │
+│  after the other: sorted, each one only once        │
+│  (total_strings_size bytes)                         │
+├─────────────────────────────────────────────────────┤
 │                      FOOTER                         │
 │  checksum (8B, xxh3 of every byte before it)        │
 │  footer magic (8B)                                  │
 └─────────────────────────────────────────────────────┘
 ```
 
-This is version 4 of the format, the first one whose document IDs are UUIDs. The files of v2.0 and before had text there, so they cannot be read: `Load` returns `storage.ErrUnsupportedVersion`, and [the documents have to be indexed again](https://rogueteam.github.io/textiplex/start/install.html#from-v2-0). `Load` also rejects files with the wrong magic number (including files written on a machine of the other byte order), a newer version, or a file whose footer is missing, i.e. one that was truncated or never finished writing.
+This is version 5 of the format, the first one that keeps the values of the tokens apart. The files of v2.1 and before had each value inside of its token entry, so they cannot be read: `Load` returns `storage.ErrUnsupportedVersion`, and [the documents have to be indexed again](https://rogueteam.github.io/textiplex/start/install.html#from-v2-1). `Load` also rejects files with the wrong magic number (including files written on a machine of the other byte order), a newer version, or a file whose footer is missing, i.e. one that was truncated or never finished writing.
 
 ### Invariants
 
-- Doc IDs are the 16 bytes of a `uuid.UUID`. Token values are stored as `RawValue`: an 8-byte length plus a fixed `MaxRawValueSize`-byte (currently **128**) inline buffer. The doc ID stride is therefore **16 B**; the token entry stride (3 × 8 B index fields + `RawValue`) is **160 B**; the doc-length entry stride is **8 B** (two `uint32` fields, no padding). These fixed strides allow the respective tables to be mapped directly over the mmap'd file as native Go slices with zero allocation and zero deserialization.
+- The value of a token is `Strings[ValueOffset : ValueOffset+ValueSize]`. Two fields with the same value point to the same bytes. The values of a field are in the same order in `Strings` as in its token entries. The strings are the last thing before the footer because they are the only region, with the bitmaps, that is not made of aligned records.
+- Doc IDs are the 16 bytes of a `uuid.UUID`. The token entry stride is **32 B**; the doc-length entry stride is **8 B** (two `uint32` fields, no padding). These fixed strides allow the respective tables to be mapped directly over the mmap'd file as native Go slices with zero allocation and zero deserialization.
 - Doc IDs are stored in the order the documents were passed to `BuildFrom`; `Merge` appends the second segment's IDs after the first's. They are not sorted. Position in the table is the internal doc ID used in posting lists and TF entries.
 - Token frequencies are written immediately after the doc ID table, before the field blocks. Each entry is a packed 8 B record (`doc_index uint32 | frequency uint32`, no padding); the `FrequenciesIndex` field in each token entry is an absolute offset into this region.
 - Doc length entries within each field sorted by `doc_index` ascending, enabling merge-scan during BM25 scoring.
@@ -303,7 +310,7 @@ go get github.com/RogueTeam/textiplex/v2
 
 It needs Go 1.27.4 or newer: the `uuid` package came with Go 1.27.
 
-**Coming from v2.0**: the ID of a document is a `uuid.UUID` and not a text anymore, in `batch.Insert` and in the results, and indexes have to be made again. **From v1**, add also `/v2` to the import path. [What to change](https://rogueteam.github.io/textiplex/start/install.html#from-v2-0), in detail.
+**Coming from v2.1**: indexes have to be made again, and [what reads the tokens of an index directly](https://rogueteam.github.io/textiplex/start/install.html#from-v2-1) changes a little. **From v2.0**, also the ID of a document is a `uuid.UUID` and not a text anymore, in `batch.Insert` and in the results. **From v1**, add also `/v2` to the import path. [What to change](https://rogueteam.github.io/textiplex/start/install.html#from-v2-0), in detail.
 
 ### Indexing: Writer
 
@@ -311,14 +318,12 @@ It needs Go 1.27.4 or newer: the `uuid` package came with Go 1.27.
 
 ```go
 writer := textiplex.Writer{
-    // Temporary directory for intermediate merge files
-    TemporaryDirectory: "/tmp/textiplex-tmp",
     // Directory where segments are written and merged
     Directory: "/var/lib/myapp/index",
 }
 ```
 
-Both directories must exist before use. `Writer` does not create them.
+The directory must exist before use. `Writer` does not create it.
 
 #### Building a batch
 
@@ -379,8 +384,6 @@ if err := writer.Batch(batch); err != nil {
 
 Each segment is written under a temporary name, synced, and renamed into place, so a crash never leaves a partial segment. Segment numbers continue after the highest segment already in `Directory`, and a segment never replaces an existing file, so a restarted process cannot overwrite earlier batches. Only one process should write to a `Directory` at a time.
 
-A token longer than 128 bytes (`storage.MaxRawValueSize`) is cut, and only its first 128 bytes find it.
-
 #### Merging segments
 
 ```go
@@ -389,7 +392,7 @@ if err := writer.Merge(); err != nil {
 }
 ```
 
-`Merge` performs a parallel bottom-up pairwise merge until at most one segment remains, with up to `MaxWorkers` merges at a time (default `runtime.NumCPU()`). Lower `MaxWorkers` to bound peak memory. `TemporaryDirectory` only holds scratch files used while a merge runs; merged segments are written into `Directory`.
+`Merge` performs a parallel bottom-up pairwise merge until at most one segment remains, with up to `MaxWorkers` merges at a time (default `runtime.NumCPU()`). Each merge takes about 10 MB of memory, whatever the size of the segments, and no temporary files: it counts the tokens first, so every table goes straight to its place in the output.
 
 Merging is crash-safe. Each pairwise merge first records its two inputs in a `<output>.seg.parents` file, writes the output under a temporary name, syncs it and renames it into place, and only then deletes the inputs and the record. If the process dies at any point, the next `Merge` finishes or discards the interrupted merge, so no documents are lost or duplicated, and deletes temporary segment files the crash left behind. `Directory` only counts `*.seg` files as segments; temporary and record files are ignored. (The test suite kills `Merge` with `SIGKILL` hundreds of times at random points and checks every document survives exactly once.)
 
@@ -521,7 +524,7 @@ if token, found := field.Tokens.GetString("york"); found {
 
 The slices point into the mapped file: do not modify them or use them after `Close`. A tokenizer of your own has to set `tokenizer.Token.Offset` for the offsets to mean anything; phrases do not need it.
 
-**What they cost.** Every token of the field takes 8 more bytes in the index, plus 0.25 for every different token of a document. In English text that makes the index between 1.6 and 3.2 times as large, more when documents repeat their words and less when there are many different ones, and a compressed filesystem recovers only about half of it. Indexing takes more time and memory for the same reason, and quoted values read the positions of their terms. The other queries cost the same as without positions: they never read those pages. See the [benchmarks](#positions).
+**What they cost.** Every token of the field takes 8 more bytes in the index, plus 0.25 for every different token of a document. In English text that makes the index two or three times as large, more when documents repeat their words and less when there are many different ones, and a compressed filesystem recovers only about half of it. Indexing takes more time and memory for the same reason, and quoted values read the positions of their terms. The other queries cost the same as without positions: they never read those pages. See the [benchmarks](#positions).
 
 #### Sort modes
 
@@ -563,8 +566,7 @@ Signed and unsigned integers use different byte layouts, so `integer.Tokenizer` 
 // --- Index time ---
 
 writer := textiplex.Writer{
-    TemporaryDirectory: "/tmp/textiplex-tmp",
-    Directory:          "/var/lib/myapp/index",
+    Directory: "/var/lib/myapp/index",
 }
 
 tokenPool := pool.New[storage.TokenDefinition](20)
@@ -640,13 +642,11 @@ textiplex makes deliberate trade-offs you should know before building on it.
 
 **Document IDs are UUIDs.** No other type is accepted. A key that is a number or a short text fits in the 16 bytes, and a longer one can be hashed: [how](https://rogueteam.github.io/textiplex/indexing/ids.html).
 
-**128-byte tokens.** Tokens are stored in fixed 128-byte slots, and longer ones are cut; hash or shorten long values (URLs, paths) before indexing them.
-
 **Integrity checks are opt-in.** `Load` checks a file's structure but does not read every byte, so it stays fast on large indexes. Call `Storage.Verify()` to check the checksum and every internal reference, for example after copying an index from another machine. A damaged index is not supposed to crash a query: damaged parts are dropped from results. This is fuzz-tested (`FuzzCorruptIndex` in `claude/reviews`) over mutated index files.
 
 **AGPL-3.0.** textiplex is free to use under the terms of the GNU Affero General Public License v3. If you run textiplex as part of a networked service, the AGPL requires you to make the complete corresponding source of that service available to users.
 
-**No built-in compression.** textiplex does not compress index data. An index takes from half of what its texts do to one and a half times as much: without stop words, 33 MB for 62 MB of technical documentation, and 244 MB for the 168 MB of [the comparison](#compared-with-bluge-and-bleve), whose articles are short and have many different words. Fields [with positions](#phrases-and-positions) take more. Compression is delegated to the filesystem — deploy textiplex on btrfs (`zstd`) and you get it for free with no overhead inside the hot path. textiplex does one thing and does it well; filesystem compression is a solved problem.
+**No built-in compression.** textiplex does not compress index data. How much an index takes depends on the texts: without stop words, 25 MB for 62 MB of technical documentation, and 158 MB for the 168 MB of [the comparison](#compared-with-bluge-and-bleve), whose articles are short and have many different words. Fields [with positions](#phrases-and-positions) take more. Compression is delegated to the filesystem — deploy textiplex on btrfs (`zstd`) and you get it for free with no overhead inside the hot path. textiplex does one thing and does it well; filesystem compression is a solved problem.
 
 ## Status
 

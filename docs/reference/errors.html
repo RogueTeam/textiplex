@@ -19,7 +19,7 @@ switch {
 case errors.Is(err, storage.ErrCorrupt):
 	// restore the index from a copy, or make it again
 case errors.Is(err, storage.ErrUnsupportedVersion):
-	// it was written by a newer version of textiplex, or by one from before v2.1
+	// it was written by a newer version of textiplex, or by one from before v2.2
 case errors.Is(err, os.ErrNotExist):
 	// the directory is not there
 }</pre>
@@ -48,7 +48,7 @@ case errors.Is(err, os.ErrNotExist):
 <tr>
 <td><code>ErrUnsupportedVersion</code></td>
 <td>Open</td>
-<td>The file is of a version that this release does not read: a newer one, or <a href="../start/install.html#from-v2-0">one from before v2.1</a></td>
+<td>The file is of a version that this release does not read: a newer one, or <a href="../start/install.html#from-v2-1">one from before v2.2</a></td>
 </tr>
 <tr>
 <td><code>ErrTooManyDocuments</code></td>
@@ -83,7 +83,6 @@ case errors.Is(err, os.ErrNotExist):
 <li>A field that does not exist, or whose name is written in another way.</li>
 <li>A field that the reader analyzes in another way than when it was indexed.</li>
 <li>A value that is not of the kind of the field, like <code>year:abc</code>.</li>
-<li>A term over 128 bytes, which is cut.</li>
 <li>A fuzzy term when they are not enabled.</li>
 </ul>
 </main>

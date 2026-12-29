@@ -33,7 +33,7 @@ func indexBatch(batch *fields.Batch, tokenizers map[uint64]tokenizer.Tokenizer) 
 		panic(err)
 	}
 	defer os.RemoveAll(directory) // the reader keeps the file mapped
-	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: directory}
+	writer := textiplex.Writer{Directory: directory}
 	if err = writer.Batch(batch); err != nil {
 		panic(err)
 	}
@@ -267,7 +267,7 @@ func Example_batches() {
 	}
 	const maxBatchSize = 100_000 // 1 << 30 for a real one
 	// START
-	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: directory}
+	writer := textiplex.Writer{Directory: directory}
 	tokens := pool.New[storage.TokenDefinition](4096)
 	defs := pool.New[storage.FieldDefinition](1024)
 	batch := fields.NewBatch(1024)
@@ -306,8 +306,6 @@ func Example_batches() {
 func Example_writer() {
 	directory, _ := os.MkdirTemp("", "index")
 	defer os.RemoveAll(directory)
-	scratch, _ := os.MkdirTemp("", "scratch")
-	defer os.RemoveAll(scratch)
 	const workers = 4
 	texts := make(chan string)
 	go func() {
@@ -317,7 +315,7 @@ func Example_writer() {
 		}
 	}()
 	// START
-	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: scratch}
+	writer := textiplex.Writer{Directory: directory}
 
 	var wg sync.WaitGroup
 	errs := make([]error, workers)
@@ -394,7 +392,7 @@ func writeIndex(directory string, texts ...string) (err error) {
 		size := fields.TextField(body, tokens, "body", []byte(text), en.Tokenizer)
 		batch.Insert(TextID(text), size, body)
 	}
-	writer := textiplex.Writer{Directory: directory, TemporaryDirectory: os.TempDir()}
+	writer := textiplex.Writer{Directory: directory}
 	if err = writer.Batch(batch); err != nil {
 		return err
 	}

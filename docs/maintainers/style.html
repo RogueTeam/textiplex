@@ -32,7 +32,7 @@ func (s *Searcher) FieldScore(ctx *QueryContext, fieldHash uint64)</pre>
 <p>If you feel the need of an interface because there are two versions of something, write an <code>if</code>, or two functions.</p>
 
 <h2 id="functions" data-index="functions, when to extract them; helpers">Few functions</h2>
-<p><code>Merger.Merge</code> has 600 lines and <code>buildFrom</code> has 300. It is on purpose. What they do is a sequence, and reading a sequence is easier in one place than in fifteen.</p>
+<p><code>Merger.Merge</code> and <code>buildFrom</code> have around 300 lines each. It is on purpose. What they do is a sequence, and reading a sequence is easier in one place than in fifteen.</p>
 <ul>
 <li><strong>A step that is used once stays where it is used</strong>, no matter how long the function gets.</li>
 <li><strong>Extract a function when two places call it today.</strong> Not because it may be useful later.</li>
@@ -43,9 +43,9 @@ func (s *Searcher) FieldScore(ctx *QueryContext, fieldHash uint64)</pre>
 
 <h2 id="shape">The shape of the code</h2>
 <pre data-lang="go">func (s *Storage) frequenciesOf(token *Token) (freqs TokenFrequencies, err error) {
-	end := token.FrequenciesIndex + token.FrequencyCount
+	end := token.FrequenciesIndex + uint64(token.FrequencyCount)
 	if end &lt; token.FrequenciesIndex || end &gt; uint64(len(s.TokenFrequencies)) {
-		return nil, corruptf("token %q frequencies ...", token.Value.Bytes())
+		return nil, corruptf("token %q frequencies ...", token.Value(s.Strings))
 	}
 	return s.TokenFrequencies[token.FrequenciesIndex:end:end], nil
 }</pre>
@@ -53,7 +53,7 @@ func (s *Searcher) FieldScore(ctx *QueryContext, fieldHash uint64)</pre>
 <li><strong>Results have names.</strong> They say what is returned without having to read the function.</li>
 <li><strong>Errors return early</strong>, and the normal path is the one without indentation.</li>
 <li><strong><code>switch</code></strong> instead of chains of <code>if</code>, and <code>for i := range n</code>.</li>
-<li><strong>Take the address of big records</strong>: <code>token := &amp;field.Tokens[i]</code>. A copy of a term is 160 bytes.</li>
+<li><strong>Take the address of the records</strong>: <code>token := &amp;field.Tokens.Entries[i]</code>. A copy of a term is 32 bytes, in every step of a loop.</li>
 <li><strong>Modern Go</strong>: <code>min</code>, <code>max</code>, <code>clear</code>, <code>slices</code>, <code>maps</code>, iterators, <code>wg.Go</code>, <code>b.Loop</code>.</li>
 <li><strong>No panics, no logs, no global state.</strong> A library does not decide what to print, or when to die.</li>
 </ul>
@@ -75,9 +75,8 @@ func (s *Searcher) FieldScore(ctx *QueryContext, fieldHash uint64)</pre>
 // increment the counter
 postingListsCounter++
 // Here
-// The mapping keeps the scratch file alive; dropping its name now means
-// a crash cannot leave it behind in TempDir.
-os.Remove(memFile.Name())</pre>
+// A goes first, so the documents of the token stay in order
+if tokens.TokenA != nil {</pre>
 <ul>
 <li><strong>Write down what is assumed</strong>, where it is assumed: <em>both the candidates and the frequencies ascend, so...</em></li>
 <li><strong>Do not tell the history.</strong> What it was like before is in git. The exception is a regression test, which says what used to go wrong.</li>

@@ -74,8 +74,9 @@ func LowercaseKeyword(value []byte) iter.Seq[*tokenizer.Token] {
 <h2 id="booleans" data-index="booleans">Booleans and states</h2>
 <p>Use a keyword with a short value: <code>true</code>, <code>false</code>, <code>draft</code>, <code>published</code>. To filter without changing the ranking, give the condition a <a href="../searching/ranges.html#filters">weight of zero</a>, as in <code>+state:published;0</code>.</p>
 
-<h2 id="long" data-index="hash long values; URLs, as keywords">Long values</h2>
-<p>A term has room for 128 bytes. <code>KeywordField</code> keeps the first 128 of a longer value, and <strong>the complete value does not find it</strong>, because a query is not cut. For links, paths and other values without a limit, index their hash:</p>
+<h2 id="long" data-index="long values; hash long values; URLs, as keywords">Long values</h2>
+<p>A value can have any length: a link, a path or a paragraph. It is stored complete, once for all the fields and documents that have it, and only the complete value finds it.</p>
+<p>If they are long, all of them different, and you only look for the exact one, index their hash. It takes 16 bytes whatever the value is:</p>
 <pre data-lang="go">hash := func(link string) []byte {
 	return strconv.AppendUint(nil, xxh3.HashString(link), 16)
 }

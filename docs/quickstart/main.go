@@ -33,17 +33,12 @@ func main() {
 		{uuid.New(), "Ada Lovelace", "UK", 36},
 	}
 
-	// 1. Two directories: the index, and one for the scratch files of merges
+	// 1. The directory of the index
 	index, err := os.MkdirTemp("", "index")
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(index)
-	scratch, err := os.MkdirTemp("", "scratch")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer os.RemoveAll(scratch)
 
 	// 2. Describe every document as a set of fields
 	tokens := pool.New[storage.TokenDefinition](1024)
@@ -59,7 +54,7 @@ func main() {
 	}
 
 	// 3. Write the batch as a segment, and merge the segments into one
-	writer := textiplex.Writer{Directory: index, TemporaryDirectory: scratch}
+	writer := textiplex.Writer{Directory: index}
 	if err := writer.Batch(batch); err != nil {
 		log.Fatal(err)
 	}

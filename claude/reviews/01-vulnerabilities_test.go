@@ -199,15 +199,15 @@ func tokenOffset(n int) int {
 // Was: a new Writer reused segment names from 0 and os.Create truncated the
 // existing segment, silently losing the first run's documents.
 func TestRegression_WriterRestartKeepsExistingSegments(t *testing.T) {
-	dir, tmp := t.TempDir(), t.TempDir()
+	dir := t.TempDir()
 
-	w1 := &textiplex.Writer{Directory: dir, TemporaryDirectory: tmp}
+	w1 := &textiplex.Writer{Directory: dir}
 	if err := w1.Batch(mkBatch(manyDocs("first-run", 100, "alpha")...)); err != nil {
 		t.Fatal(err)
 	}
 
 	// process restarts, same directory
-	w2 := &textiplex.Writer{Directory: dir, TemporaryDirectory: tmp}
+	w2 := &textiplex.Writer{Directory: dir}
 	if err := w2.Batch(mkBatch(manyDocs("second", 5, "beta")...)); err != nil {
 		t.Fatal(err)
 	}
@@ -233,22 +233,22 @@ func TestRegression_WriterRestartKeepsExistingSegments(t *testing.T) {
 // input, truncating it mid-merge: a crash plus 100 documents lost.
 func TestRegression_MergeInFreshProcessKeepsItsInputs(t *testing.T) {
 	if isChild() {
-		dir, tmp := os.Getenv("POC_DIR"), os.Getenv("POC_TMP")
-		w := &textiplex.Writer{Directory: dir, TemporaryDirectory: tmp, MaxWorkers: 1} // fresh process
+		dir := os.Getenv("POC_DIR")
+		w := &textiplex.Writer{Directory: dir, MaxWorkers: 1} // fresh process
 		err := w.Merge()
 		fmt.Printf("RESULT Writer.Merge err=%v\n", err)
 		n, lerr := countDocs(dir)
 		fmt.Printf("RESULT docs=%d err=%v\n", n, lerr)
 		return
 	}
-	dir, tmp := t.TempDir(), t.TempDir()
-	w1 := &textiplex.Writer{Directory: dir, TemporaryDirectory: tmp}
+	dir := t.TempDir()
+	w1 := &textiplex.Writer{Directory: dir}
 	for i := range 2 {
 		if err := w1.Batch(mkBatch(manyDocs(fmt.Sprintf("seg%d", i), 100, "alpha")...)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	out, ee := runChild(t, t.Name(), "POC_DIR="+dir, "POC_TMP="+tmp)
+	out, ee := runChild(t, t.Name(), "POC_DIR="+dir)
 	requireChildOK(t, out, ee, "RESULT Writer.Merge err=<nil>", "RESULT docs=200 err=<nil>")
 }
 
@@ -257,7 +257,7 @@ func TestRegression_MergeInFreshProcessKeepsItsInputs(t *testing.T) {
 func TestRegression_MergeWriteErrorKeepsInputs(t *testing.T) {
 	if isChild() {
 		dir, tmp := os.Getenv("POC_DIR"), os.Getenv("POC_TMP")
-		w := &textiplex.Writer{Directory: dir, TemporaryDirectory: tmp}
+		w := &textiplex.Writer{Directory: dir}
 		_ = w.Batch(mkBatch(manyDocs("a", 3000, "alpha", "gamma")...))
 		_ = w.Batch(mkBatch(manyDocs("b", 3000, "beta", "gamma")...))
 
@@ -267,7 +267,7 @@ func TestRegression_MergeWriteErrorKeepsInputs(t *testing.T) {
 		_ = a.Load(filepath.Join(dir, segs[0]))
 		_ = b.Load(filepath.Join(dir, segs[1]))
 		probe := filepath.Join(tmp, "probe.seg")
-		if err := (&storage.Merger{TempDir: tmp}).Merge(probe, &a, &b); err != nil {
+		if err := (&storage.Merger{}).Merge(probe, &a, &b); err != nil {
 			t.Fatal(err)
 		}
 		a.Close()
@@ -337,7 +337,7 @@ func TestRegression_SaveToFailureKeepsPreviousIndex(t *testing.T) {
 func TestRegression_MergeRecoversAfterCrash(t *testing.T) {
 	buildPair := func(t *testing.T) (dir string, segs []string) {
 		dir = t.TempDir()
-		w := &textiplex.Writer{Directory: dir, TemporaryDirectory: t.TempDir()}
+		w := &textiplex.Writer{Directory: dir}
 		for i := range 2 {
 			if err := w.Batch(mkBatch(manyDocs(fmt.Sprintf("s%d", i), 50, "alpha")...)); err != nil {
 				t.Fatal(err)
@@ -353,14 +353,14 @@ func TestRegression_MergeRecoversAfterCrash(t *testing.T) {
 		b.Load(filepath.Join(dir, segs[1]))
 		out := filepath.Join(dir, "00000000000000FF.seg")
 		os.WriteFile(out+".parents", []byte(segs[0]+"\n"+segs[1]+"\n"), 0o644)
-		if err := (&storage.Merger{TempDir: t.TempDir()}).Merge(out, &a, &b); err != nil {
+		if err := (&storage.Merger{}).Merge(out, &a, &b); err != nil {
 			t.Fatal(err)
 		}
 		a.Close()
 		b.Close()
 		// crash here: inputs, output and record all present
 
-		w := &textiplex.Writer{Directory: dir, TemporaryDirectory: t.TempDir()}
+		w := &textiplex.Writer{Directory: dir}
 		if err := w.Merge(); err != nil {
 			t.Fatal(err)
 		}
@@ -378,7 +378,7 @@ func TestRegression_MergeRecoversAfterCrash(t *testing.T) {
 		os.WriteFile(out+".parents", []byte(segs[0]+"\n"+segs[1]+"\n"), 0o644)
 		os.WriteFile(filepath.Join(dir, ".00000000000000FF.seg.123.tmp"), make([]byte, 4096), 0o644) // partial output
 
-		w := &textiplex.Writer{Directory: dir, TemporaryDirectory: t.TempDir()}
+		w := &textiplex.Writer{Directory: dir}
 		if err := w.Merge(); err != nil {
 			t.Fatal(err)
 		}
@@ -394,7 +394,7 @@ func TestRegression_MergeRecoversAfterCrash(t *testing.T) {
 		saveIndex(t, filepath.Join(dir, "00000000000000FF.seg"), mkDoc("x", "alpha"))
 		os.WriteFile(filepath.Join(dir, "00000000000000FF.seg.parents"), []byte("precious.txt\n"), 0o644)
 
-		w := &textiplex.Writer{Directory: dir, TemporaryDirectory: t.TempDir()}
+		w := &textiplex.Writer{Directory: dir}
 		if err := w.Merge(); err == nil {
 			t.Fatal("merge accepted a record naming a non-segment")
 		}
@@ -406,7 +406,7 @@ func TestRegression_MergeRecoversAfterCrash(t *testing.T) {
 
 // Was: Writer.Merge on an empty directory spun forever.
 func TestRegression_MergeEmptyDirectoryReturns(t *testing.T) {
-	w := &textiplex.Writer{Directory: t.TempDir(), TemporaryDirectory: t.TempDir()}
+	w := &textiplex.Writer{Directory: t.TempDir()}
 	done := make(chan error, 1)
 	go func() { done <- w.Merge() }()
 	select {
@@ -655,7 +655,7 @@ func TestRegression_CorruptReference(t *testing.T) {
 	b.Load(good)
 	defer b.Close()
 	out := filepath.Join(t.TempDir(), "merged.seg")
-	if err := (&storage.Merger{TempDir: t.TempDir()}).Merge(out, &a, &b); !errors.Is(err, storage.ErrCorrupt) {
+	if err := (&storage.Merger{}).Merge(out, &a, &b); !errors.Is(err, storage.ErrCorrupt) {
 		t.Fatalf("Merge err=%v, want ErrCorrupt", err)
 	}
 	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
@@ -684,8 +684,8 @@ func TestRegression_LoadRejectsNonIndexFiles(t *testing.T) {
 		}
 	}
 
-	// Of a newer release, and of the ones whose document ids were text
-	for _, version := range []uint16{storage.CurrentVersion + 1, 0, 1, 2} {
+	// Of a newer release, and of the ones whose ids or tokens were stored in another way
+	for _, version := range []uint16{storage.CurrentVersion + 1, 0, 1, 2, 4} {
 		file := filepath.Join(t.TempDir(), "version.bin")
 		data := craftFile(storage.Header{}, 64)
 		binary.NativeEndian.PutUint16(data[8:], version)
@@ -699,30 +699,37 @@ func TestRegression_LoadRejectsNonIndexFiles(t *testing.T) {
 
 // ------------------------------------------- 4. silent truncation (data) ----
 
-// Tokens over 128 bytes are cut on purpose: rejecting them made one odd word lose
-// its complete batch.
+// Tokens over 128 bytes were cut, and before that they made BuildFrom fail. They are
+// kept as they are, through the file and a merge too, and only the complete value
+// finds them.
 func TestRegression_LongValues(t *testing.T) {
-	long := strings.Repeat("a", storage.MaxRawValueSize+1)
-	exact := strings.Repeat("b", storage.MaxRawValueSize)
+	long := strings.Repeat("a", 1<<20)
+	dir := t.TempDir()
+	saveIndex(t, filepath.Join(dir, "a.seg"), mkDoc("1", long+"1"), mkDoc("2", "a"))
+	saveIndex(t, filepath.Join(dir, "b.seg"), mkDoc("3", long+"2"), mkDoc("4", long+"1"))
 
-	var s storage.Storage
-	if err := s.BuildFrom(mkDoc("id", long)); err != nil {
-		t.Fatalf("long token: err=%v", err)
-	}
-	for _, field := range s.Fields.Map {
-		if _, found := field.Tokens.GetString(long[:storage.MaxRawValueSize]); !found || len(field.Tokens) != 1 {
-			t.Fatalf("a long token must be found by its first %d bytes", storage.MaxRawValueSize)
-		}
-	}
-	if err := s.Verify(); err != nil {
+	var a, b, merged storage.Storage
+	if err := errors.Join(a.Load(filepath.Join(dir, "a.seg")), b.Load(filepath.Join(dir, "b.seg"))); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BuildFrom(mkDoc("id", exact)); err != nil {
+	defer a.Close()
+	defer b.Close()
+	m := storage.Merger{}
+	if err := m.Merge(filepath.Join(dir, "merged.seg"), &a, &b); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range s.Fields.Map {
-		if _, found := field.Tokens.GetString(exact); !found {
-			t.Fatal("a token of 128 bytes must be kept as it is")
+	if err := merged.Load(filepath.Join(dir, "merged.seg")); err != nil {
+		t.Fatal(err)
+	}
+	defer merged.Close()
+	if err := merged.Verify(); err != nil {
+		t.Fatal(err)
+	}
+	tokens := merged.Fields.Map[xxh3.HashString(tagField)].Tokens
+	for value, documents := range map[string]uint32{long + "1": 2, long + "2": 1, "a": 1, long: 0, long[:128]: 0} {
+		token, found := tokens.GetString(value)
+		if found != (documents > 0) || found && token.FrequencyCount != documents {
+			t.Errorf("a value of %d bytes: found=%v, want %d documents", len(value), found, documents)
 		}
 	}
 }
@@ -785,7 +792,7 @@ func TestStraceMerge(t *testing.T) {
 	if dir == "" {
 		t.Skip("set POC_STRACE_DIR")
 	}
-	w := &textiplex.Writer{Directory: dir, TemporaryDirectory: os.Getenv("POC_STRACE_TMP"), MaxWorkers: 1}
+	w := &textiplex.Writer{Directory: dir, MaxWorkers: 1}
 	if err := w.Merge(); err != nil {
 		t.Fatal(err)
 	}
@@ -797,7 +804,7 @@ func TestMakeSegments(t *testing.T) {
 	if dir == "" {
 		t.Skip("set POC_MKSEG_DIR")
 	}
-	w := &textiplex.Writer{Directory: dir, TemporaryDirectory: t.TempDir()}
+	w := &textiplex.Writer{Directory: dir}
 	for i := range 2 {
 		if err := w.Batch(mkBatch(manyDocs(fmt.Sprintf("seg%d", i), 2000, "alpha", "beta")...)); err != nil {
 			t.Fatal(err)

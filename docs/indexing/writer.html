@@ -15,8 +15,7 @@
 <h1 data-index="Writer; Writer.Batch; Writer.Merge; merging">Writing and merging</h1>
 <p class="lead">A <code>Writer</code> turns batches into segments, and segments into the single one that a reader opens.</p>
 <pre data-lang="go">writer := textiplex.Writer{
-	Directory:          "/var/lib/myapp/index",
-	TemporaryDirectory: "/var/lib/myapp/tmp",
+	Directory: "/var/lib/myapp/index",
 }</pre>
 <table>
 <thead>
@@ -31,10 +30,6 @@
 <td>Where the index is. It has to exist, and only one process at a time can write to it.</td>
 </tr>
 <tr>
-<td><code>TemporaryDirectory</code></td>
-<td>Where merges keep a scratch file. It has to exist too.</td>
-</tr>
-<tr>
 <td><code>MaxWorkers</code></td>
 <td>How many merges run at the same time. Zero means one per CPU.</td>
 </tr>
@@ -47,7 +42,7 @@
 
 <h2 id="concurrency" data-index="concurrency, indexing; goroutines">Several goroutines</h2>
 <p><code>writer.Batch</code> can be called from any number of goroutines. Each call writes its own segment, and most of the work of indexing happens before it, while cutting the texts. So the way to use all the CPUs is one goroutine per CPU, each with its own pools and its own batches:</p>
-<pre data-example="writer">writer := textiplex.Writer{Directory: directory, TemporaryDirectory: scratch}
+<pre data-example="writer">writer := textiplex.Writer{Directory: directory}
 
 var wg sync.WaitGroup
 errs := make([]error, workers)
@@ -95,7 +90,7 @@ if err := writer.Merge(); err != nil {
 <p><code>writer.Merge</code> takes the segments in pairs, merges up to <code>MaxWorkers</code> pairs at the same time, and repeats until there is one. With zero or one segment it does nothing.</p>
 <ul>
 <li><strong>When.</strong> Once, after writing all the batches. It must not run while a <code>Batch</code> does: it would take its temporary file for the leftover of a crash.</li>
-<li><strong>Memory.</strong> Less than 100 MB for every merge that is running, whatever the size of the segments.</li>
+<li><strong>Memory.</strong> About 10 MB for every merge that is running, whatever the size of the segments.</li>
 <li><strong>Disk.</strong> A merge writes the new segment before deleting the two it comes from. For the last one, that is room for the whole index twice.</li>
 <li><strong>Time.</strong> Everything is rewritten once per round, and there is a round every time the number of segments halves. 16 segments are 4 rounds. It is mostly disk.</li>
 </ul>

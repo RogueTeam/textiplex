@@ -78,7 +78,7 @@ done</pre>
 <ul>
 <li><strong>Take turns.</strong> If you run all of one and then all of the other, whatever else the machine did meanwhile looks like your change.</li>
 <li><strong>Compare medians.</strong> One run says nothing.</li>
-<li><strong>Do not trust the shortest ones.</strong> On the machine of the README, some benchmarks of less than 50 µs changed by up to 30% between two runs of the same code.</li>
+<li><strong>Do not trust the shortest ones.</strong> On the machine of the README, some benchmarks of less than 50 µs changed by up to 30% between two runs of the same code. Indexing with all the processors changed by up to 25%, in engines whose code was the same: a laptop slows down when it is hot. Compare with something that did not change.</li>
 <li><strong>Use the same benchmark in both.</strong> The ones here only use old parts of the API, so you can copy the file to an older version. The ids of the documents are the only difference with v2.0 and before. For v1, also take <code>/v2</code> out of its imports.</li>
 <li>Close the browser.</li>
 </ul>
@@ -136,17 +136,17 @@ done</pre>
 <tr>
 <td><code>BuildFrom</code></td>
 <td>21.24 million</td>
-<td>1.58 GB</td>
+<td>1.25 GB</td>
 </tr>
 <tr>
 <td><code>Merge</code></td>
-<td>15.00 million</td>
-<td>0.96 GB</td>
+<td>12.00 million</td>
+<td>0.44 GB</td>
 </tr>
 <tr>
 <td><code>LoadBytes</code></td>
 <td>8</td>
-<td>2.1 KB</td>
+<td>2.7 KB</td>
 </tr>
 <tr>
 <td><code>SearchSelective</code></td>

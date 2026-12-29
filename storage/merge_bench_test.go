@@ -89,7 +89,7 @@ func BenchmarkMerge(b *testing.B) {
 	}
 	b.Cleanup(func() { bStorage.Close() })
 
-	m := storage.Merger{TempDir: b.TempDir()}
+	m := storage.Merger{}
 	out := testsuite.TempFilename(b, "merge_bench_out_*.bin")
 
 	totalDocs := int64(len(aStorage.DocumentsIds) + len(bStorage.DocumentsIds))

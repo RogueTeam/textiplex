@@ -229,23 +229,25 @@ func TestPositionsOfRepeatedField(t *testing.T) {
 	}
 }
 
-// Tokens over MaxRawValueSize are stored cut. Two that end up the same token
-// share its positions, in the order of the text.
-func TestPositionsOfTruncatedTokens(t *testing.T) {
+// Two long tokens that only differ at the end are two tokens, each with its own
+// positions. They used to be the same one, because only 128 bytes of them were kept.
+func TestPositionsOfLongTokens(t *testing.T) {
 	assertions := assert.New(t)
 
-	long := strings.Repeat("a", storage.MaxRawValueSize)
+	long := strings.Repeat("a", 5000)
 	var def storage.FieldDefinition
-	fields.TextFieldWithPositions(&def, pool.New[storage.TokenDefinition](16), "body", []byte(long+"yy b "+long+"xx "+long), en.Tokenizer)
+	fields.TextFieldWithPositions(&def, pool.New[storage.TokenDefinition](16), "body", []byte(long+"y b "+long+"x "+long+"y"), en.Tokenizer)
 	var s storage.Storage
 	assertions.NoError(s.BuildFrom(testsuite.MakeDoc("doc", &def)))
 	assertions.NoError(s.Verify())
 
-	token, found := s.Fields.Map[xxh3.HashString("body")].Tokens.GetString(long)
-	if assertions.True(found) {
-		positions, offsets := s.PositionsOf(token, 0)
-		assertions.Equal([]uint32{0, 2, 3}, positions)
-		assertions.Equal([]uint32{0, 133, 264}, offsets)
+	for value, want := range map[string][2][]uint32{long + "x": {{2}, {5004}}, long + "y": {{0, 3}, {0, 10006}}} {
+		token, found := s.Fields.Map[xxh3.HashString("body")].Tokens.GetString(value)
+		if assertions.True(found) {
+			positions, offsets := s.PositionsOf(token, 0)
+			assertions.Equal(want[0], positions)
+			assertions.Equal(want[1], offsets)
+		}
 	}
 }
 
@@ -301,15 +303,15 @@ func TestDamagedPositions(t *testing.T) {
 			assertions.ErrorIs(damaged.Verify(), storage.ErrCorrupt)
 			assertions.NotPanics(func() {
 				for _, field := range damaged.Fields.Map {
-					for i := range field.Tokens {
-						token := &field.Tokens[i]
+					for i := range field.Tokens.Entries {
+						token := &field.Tokens.Entries[i]
 						for j := range damaged.FrequenciesOf(token) {
 							damaged.PositionsOf(token, j)
 						}
 					}
 				}
 			})
-			m := storage.Merger{TempDir: t.TempDir()}
+			m := storage.Merger{}
 			out := filepath.Join(t.TempDir(), "merged.seg")
 			assertions.NotPanics(func() {
 				assertions.ErrorIs(m.Merge(out, &damaged, good), storage.ErrCorrupt)
@@ -339,7 +341,7 @@ func TestPositionsOfOutOfRange(t *testing.T) {
 	fields.TextFieldWithPositions(&def, pool.New[storage.TokenDefinition](4), "id", []byte("ID-001"), keyword.Tokenizer)
 	var s, empty storage.Storage
 	assertions.NoError(s.BuildFrom(testsuite.MakeDoc("doc", &def)))
-	token := &s.Fields.Map[xxh3.HashString("id")].Tokens[0]
+	token := &s.Fields.Map[xxh3.HashString("id")].Tokens.Entries[0]
 
 	positions, offsets := s.PositionsOf(token, 0)
 	assertions.Equal([]uint32{0}, positions)

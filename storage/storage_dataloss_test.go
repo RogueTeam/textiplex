@@ -161,14 +161,14 @@ func verify(t *testing.T, label string, s *storage.Storage, tr *truth) {
 		}
 
 		// 2c. tokens: exact set, sorted, with exact per-document frequencies and posting bits
-		if len(field.Tokens) != len(tf.tokens) {
-			t.Fatalf("%s: field %d token count got %d want %d", label, hash, len(field.Tokens), len(tf.tokens))
+		if len(field.Tokens.Entries) != len(tf.tokens) {
+			t.Fatalf("%s: field %d token count got %d want %d", label, hash, len(field.Tokens.Entries), len(tf.tokens))
 		}
 		var prevTok []byte
 		var bm roaring.Bitmap
-		for i := range field.Tokens {
-			tok := &field.Tokens[i]
-			val := string(tok.Value.Bytes())
+		for i := range field.Tokens.Entries {
+			tok := &field.Tokens.Entries[i]
+			val := string(tok.Value(s.Strings))
 			if prevTok != nil && string(prevTok) >= val {
 				t.Fatalf("%s: field %d tokens not strictly sorted at %q", label, hash, val)
 			}
@@ -178,15 +178,15 @@ func verify(t *testing.T, label string, s *storage.Storage, tr *truth) {
 			if !ok {
 				t.Fatalf("%s: field %d unexpected token %q", label, hash, val)
 			}
-			if tok.FrequencyCount != uint64(len(tt.freqs)) {
+			if int(tok.FrequencyCount) != len(tt.freqs) {
 				t.Fatalf("%s: field %d token %q FrequencyCount got %d want %d", label, hash, val, tok.FrequencyCount, len(tt.freqs))
 			}
 
 			// frequencies slice
-			if tok.FrequenciesIndex+tok.FrequencyCount > uint64(len(s.TokenFrequencies)) {
+			if tok.FrequenciesIndex+uint64(tok.FrequencyCount) > uint64(len(s.TokenFrequencies)) {
 				t.Fatalf("%s: field %d token %q frequencies slice out of range", label, hash, val)
 			}
-			freqs := s.TokenFrequencies[tok.FrequenciesIndex : tok.FrequenciesIndex+tok.FrequencyCount]
+			freqs := s.TokenFrequencies[tok.FrequenciesIndex : tok.FrequenciesIndex+uint64(tok.FrequencyCount)]
 			seen := map[uint32]bool{}
 			var prevDoc int64 = -1
 			for _, fe := range freqs {
@@ -328,7 +328,7 @@ func TestAudit_Merge_NoDataLoss(t *testing.T) {
 	verify(t, "A", a, trA)
 	verify(t, "B", b, trB)
 
-	m := storage.Merger{TempDir: dir}
+	m := storage.Merger{}
 	merged := filepath.Join(dir, "merged.idx")
 	if err := m.Merge(merged, a, b); err != nil {
 		t.Fatalf("Merge: %v", err)
@@ -352,7 +352,7 @@ func TestAudit_Merge_Chained(t *testing.T) {
 
 	var acc *storage.Storage
 	trAcc := newTruth()
-	m := storage.Merger{TempDir: dir}
+	m := storage.Merger{}
 	for round := range 4 {
 		docs := genDocs(r, fmt.Sprintf("R%d", round), 120, fields, vocab)
 		tr := newTruth()
@@ -389,7 +389,7 @@ func TestAudit_Merge_EmptySides(t *testing.T) {
 	tr.addDocs(docs)
 	full := buildAndLoad(t, dir, "full.idx", docs)
 
-	m := storage.Merger{TempDir: dir}
+	m := storage.Merger{}
 
 	for _, tc := range []struct {
 		name string

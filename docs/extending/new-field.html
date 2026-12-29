@@ -47,7 +47,7 @@
 </tbody>
 </table>
 <p>With a fixed length it always works. With a variable one, be careful: a value that is the beginning of another one goes before it.</p>
-<p>There are 128 bytes at most, and a term takes the same space with 1 or with 128.</p>
+<p>Shorter is better: each different value is stored once, with all of its bytes.</p>
 
 <h2 id="constructor">3. The constructor</h2>
 <p>In <code>fields/ip.go</code>. All of them have the same shape, so copy one:</p>

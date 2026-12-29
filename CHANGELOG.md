@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 2.2.0 (2026-12-29)
+
+
+### Features
+
+* the values of the tokens are stored once, apart from their entries ([2978b8a](https://github.com/RogueTeam/textiplex/commit/2978b8ad4c50e49c423d0bc4d0fcac9a966193f4))
+
 ## 2.1.0 (2026-12-28)
 
 
